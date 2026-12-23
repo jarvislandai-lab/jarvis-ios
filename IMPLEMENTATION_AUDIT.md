@@ -7,7 +7,7 @@ Status is based on source inspection and tests available on this Windows host. �
 | Area | Status | Evidence / limitation |
 |---|---|---|
 | Independent project at `D:\Jarvis-Voice-Assistant\iOS` | Implemented | Own package lock, TypeScript/Vite config, `src`, native Xcode project, tests, and README. No source import points to `frontend`. |
-| Five-tab navigation | Implemented | Dots, Skydive, Normal Chat, Phone Control, Settings; production assertion checks all five labels. |
+| Five-tab navigation | Implemented | Dots, Skydive, Conversation, Phone Control, Settings; production assertion checks all five labels. Dots specialist sessions route separately from the general Conversation tab. |
 | iOS web production build | Tested | `npm run build:ios`; separate bundle assertion passed. |
 | Windows production build | Tested | `frontend\npm run build`; desktop-only assertion passed. |
 | Native Xcode/iPhone launch | Not tested | Xcode and iOS Simulator are unavailable on this Windows host. |
@@ -29,6 +29,8 @@ All six Dots still share one provider and their role-specific prompts; their act
 
 ## Skydive and chat
 
+The Conversation tab is a general JARVIS assistant and does not require selecting a Dot. It uses the shared configured provider, maintains recent turn context, stores multiple general conversations locally, and has conversation history, copy, regenerate, retry, and stop-generation controls. Dot chats remain distinct and use their role-specific prompts.
+
 | Check | Result |
 |---|---|
 | Select specialists and run sequentially | Tested with a test provider; execution order and single-worker constraint asserted. |
@@ -36,7 +38,12 @@ All six Dots still share one provider and their role-specific prompts; their act
 | Report provider failure and stop later work | Tested. |
 | Cancel without starting later work | Tested. |
 | Save conversations and task history locally | Tested using an in-memory storage test double. |
-| Native streaming, voice recognition, voice output | Implemented in Swift/Capacitor integration, not exercised on iPhone. |
+| General Conversation route and separation from Dot routing | Tested with conversation route helper; Dot and general conversation map to distinct experiences. |
+| Conversation context composition and history persistence | Context composition tested; persistence tested using an in-memory storage test double. |
+| Speech transcript remains editable before sending | Implemented in the native transcription event flow; not exercised on iPhone. |
+| Native speech recognition, voice output, pause/resume/stop | Implemented in Swift/Capacitor integration, not exercised on iPhone. |
+| Response copy, retry, regeneration, stop generation controls | Implemented; full UI interaction not exercised on an iPhone. |
+| Chat Liquid Glass and blue/violet ambient blobs | Implemented in iOS CSS with a 3:4 ambient shape and reduced-motion handling; visual screenshot comparison on an iPhone remains pending. |
 | Real transcription / AI latency measurements | Not available in this host test; no invented figures are shown. |
 | Long context, model switching, native cancellation under load | Not fully tested. |
 
@@ -74,9 +81,10 @@ The desktop pairing server has a single-use PIN, attempt caps, private-peer and 
 ## Tests run
 
 - `npm run build:ios` — passed; five-tab bundle, dedicated stylesheet, relative assets, and exclusion of desktop bundle/endpoints verified.
-- `npm test` — 11 tests passed, 0 failed. Tests cover Skydive execution/handoff/failure/cancel, local storage defaults/persistence, native-only cloud/Ollama provider boundaries, model recommendation honesty, and companion URL validation. These tests do not prove cloud API credentials, native Keychain execution, or an Ollama connection.
-- `npm run typecheck` — passed after adding the cloud provider and model selector.
-- `npm run build` — passed; production iOS bundle assertion confirmed five tabs, dedicated mobile styling, and no Windows app bundle/endpoints.
+- `npm test` — 15 tests passed, 0 failed. Tests cover Skydive execution/handoff/failure/cancel, local storage, providers, conversation routing/context, voice state/text cleanup, recommendation honesty, and companion URL validation. These tests do not prove native permissions or hardware behavior.
+- `npm run typecheck` — passed as part of the latest `npm run build:ios`.
+- `npm run build:ios` — passed; production iOS bundle assertion confirmed five tabs, dedicated mobile styling, and no Windows app bundle/endpoints.
+- `npx cap sync ios` — passed after the final production build.
 - `npm audit` — 0 vulnerabilities after pinning the transitive `plist` override to 5.0.1.
 - `frontend\npm run build` — passed before migration; Windows desktop bundle assertion passed.
-- Real Apple Foundation Models smoke test, speech, camera, companion network pairing, connectors, Xcode build, and iPhone runtime remain untested. The model capability/initialization code changed in this stage but cannot be compiled or executed with Xcode on this Windows host.
+- Real Apple Foundation Models inference, speech recognition/TTS, Ollama server connection, cloud API inference, camera, companion network pairing, connectors, Xcode/Bitrise archive, and iPhone runtime remain untested. Native Swift code cannot be compiled or exercised with Xcode on this Windows host.

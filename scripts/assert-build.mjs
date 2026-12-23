@@ -6,7 +6,7 @@ const files = readdirSync(join(dist, 'assets'))
 const js = files.filter(file => file.endsWith('.js')).map(file => readFileSync(join(dist, 'assets', file), 'utf8')).join('\n')
 const css = files.filter(file => file.endsWith('.css')).map(file => readFileSync(join(dist, 'assets', file), 'utf8')).join('\n')
 const html = readFileSync(join(dist, 'index.html'), 'utf8')
-const required = ['Dots', 'Skydive', 'Normal Chat', 'Phone Control', 'Settings']
+const required = ['Dots', 'Skydive', 'Conversation', 'Phone Control', 'Settings']
 const missing = required.filter(label => !js.includes(label))
 const desktopArtifact = files.find(file => /^(App|HolographicWorkspace|ArcReactorLab|styles)-.*\.(js|css)$/.test(file))
 const windowsApi = /127\.0\.0\.1:8000|\/api\/(?:desktop|computer|gesture)|tauri::/.test(js)

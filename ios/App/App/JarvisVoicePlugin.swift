@@ -10,6 +10,8 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
         CAPPluginMethod(name: "startRecognition", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopRecognition", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speak", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pauseSpeaking", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "resumeSpeaking", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopSpeaking", returnType: CAPPluginReturnPromise)
     ]
 
@@ -74,6 +76,24 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
             self.synthesizer.speak(utterance)
             self.notifyListeners("speechState", data: ["state": "speaking"])
             call.resolve(["state": "speaking", "language": language])
+        }
+    }
+
+    @objc func pauseSpeaking(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let paused = self.synthesizer.pauseSpeaking(at: .immediate)
+            guard paused else { call.reject("Speech is not currently playing."); return }
+            self.notifyListeners("speechState", data: ["state": "paused"])
+            call.resolve(["state": "paused"])
+        }
+    }
+
+    @objc func resumeSpeaking(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let resumed = self.synthesizer.continueSpeaking()
+            guard resumed else { call.reject("There is no paused speech to resume."); return }
+            self.notifyListeners("speechState", data: ["state": "speaking"])
+            call.resolve(["state": "speaking"])
         }
     }
 

@@ -4,6 +4,7 @@ import { runSkydive } from '../src/services/skydive.ts'
 import { DEFAULT_SETTINGS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory } from '../src/services/storage.ts'
 import { providers } from '../src/services/provider.ts'
 import { recommendModels } from '../src/services/model-manager.ts'
+import { buildConversationContext, cleanTextForSpeech, conversationRouteFor, transitionVoiceState } from '../src/services/conversation.ts'
 
 test('Skydive runs selected local agents sequentially and hands prior output forward', async () => {
   const calls = []
@@ -103,4 +104,36 @@ test('model selection mode defaults to automatic and persists', () => {
   assert.equal(DEFAULT_SETTINGS.selectionMode, 'automatic')
   saveSettings({ ...DEFAULT_SETTINGS, selectionMode: 'manual' })
   assert.equal(loadSettings().selectionMode, 'manual')
+})
+
+test('Conversation navigation is distinct from Dot specialist routing', () => {
+  assert.equal(conversationRouteFor('chat'), 'conversation')
+  assert.equal(conversationRouteFor('code'), 'dot-chat')
+  assert.equal(conversationRouteFor('personal'), 'dot-chat')
+})
+
+test('general conversation context retains user and assistant turns', () => {
+  const turns = [
+    { id: '1', role: 'user', text: 'Explain orbital resonance', createdAt: 1 },
+    { id: '2', role: 'assistant', text: 'It is a gravitational relationship.', createdAt: 2 },
+    { id: '3', role: 'user', text: 'Give an example', createdAt: 3 },
+  ]
+  const prompt = buildConversationContext(turns)
+  assert.match(prompt, /User: Explain orbital resonance/)
+  assert.match(prompt, /JARVIS: It is a gravitational relationship/)
+  assert.match(prompt, /User: Give an example/)
+})
+
+test('voice UI state handles listening, review, playback controls, and errors', () => {
+  assert.equal(transitionVoiceState('off', 'listen'), 'listening')
+  assert.equal(transitionVoiceState('listening', 'final'), 'off')
+  assert.equal(transitionVoiceState('off', 'speak'), 'speaking')
+  assert.equal(transitionVoiceState('speaking', 'pause'), 'paused')
+  assert.equal(transitionVoiceState('paused', 'resume'), 'speaking')
+  assert.equal(transitionVoiceState('speaking', 'stop'), 'off')
+  assert.equal(transitionVoiceState('listening', 'error'), 'off')
+})
+
+test('spoken text omits fenced code and formatting syntax', () => {
+  assert.equal(cleanTextForSpeech('## Answer **hello** `name`\n```js\nsecret()\n```'), 'Answer hello name Code block omitted.')
 })

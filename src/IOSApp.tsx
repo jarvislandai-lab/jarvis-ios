@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { registerPlugin } from '@capacitor/core'
-import { Activity, ArrowUp, Bot, Check, ChevronRight, CircleStop, Cpu, MessageCircle, Mic, Plus, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
+import { Activity, ArrowUp, Bot, Check, ChevronRight, CircleStop, Clock3, Copy, Cpu, MessageCircle, Mic, Pause, Play, Plus, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
 import { DOTS, type ChatMessage, type CloudProviderId, type Conversation, type DotId, type ProviderStatus } from './services/types'
 import { CLOUD_PROVIDERS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory, type MobileSettings, type MobileTheme, type SkydiveRecord } from './services/storage'
 import { providers } from './services/provider'
+import { buildConversationContext, cleanTextForSpeech, conversationRouteFor, transitionVoiceState } from './services/conversation'
 import { recommendModels } from './services/model-manager'
 import { runSkydive, type SkydiveStep } from './services/skydive'
 import { PhoneControlScreen } from './screens/PhoneControlScreen'
 import './ios-app.css'
 
-type Tab = 'dots' | 'skydive' | 'chat' | 'phone' | 'settings'
+type Tab = 'dots' | 'dot-chat' | 'skydive' | 'conversation' | 'phone' | 'settings'
 const makeMessage = (role: ChatMessage['role'], text: string, dot?: DotId): ChatMessage => ({ id: crypto.randomUUID(), role, text, createdAt: Date.now(), dot })
 
 export function IOSApp() {
@@ -26,7 +27,9 @@ export function IOSApp() {
   const [steps, setSteps] = useState<SkydiveStep[]>([])
   const [skydiveResult, setSkydiveResult] = useState('')
   const [skydiveHistory, setSkydiveHistory] = useState<SkydiveRecord[]>(loadSkydiveHistory)
-  const [voiceState, setVoiceState] = useState<'off' | 'listening' | 'speaking'>('off')
+  const [voiceState, setVoiceState] = useState<'off' | 'listening' | 'speaking' | 'paused'>('off')
+  const [speechPaused, setSpeechPaused] = useState(false)
+  const [showConversationHistory, setShowConversationHistory] = useState(false)
   const [modelTest, setModelTest] = useState('')
   const [cloudConfigured, setCloudConfigured] = useState<Record<CloudProviderId, boolean>>({ openai: false, gemini: false, deepseek: false, grok: false })
   const [cloudVerified, setCloudVerified] = useState<CloudProviderId | null>(null)
@@ -90,27 +93,42 @@ export function IOSApp() {
   const openDot = (dot: DotId) => {
     setSelectedDot(dot); setSettings(old => ({ ...old, selectedDot: dot }))
     const previous = conversations.find(item => item.dot === dot)
-    setConversation(previous || newConversation(dot)); setTab('chat'); setError('')
+    setConversation(previous || newConversation(dot)); setTab('dot-chat'); setError('')
   }
-  const newChat = (dot: Conversation['dot'] = 'chat') => { if (busy) stop(); setConversation(newConversation(dot)); if (dot !== 'chat') setSelectedDot(dot); setError('') }
+  const openConversation = (item?: Conversation) => {
+    if (busy) stop()
+    const selected = item?.dot === 'chat' ? item : conversations.find(entry => entry.dot === 'chat')
+    setConversation(selected || newConversation('chat')); setTab('conversation'); setShowConversationHistory(false); setError('')
+  }
+  const openConversationItem = (item: Conversation) => {
+    if (busy) stop()
+    setConversation(item)
+    setTab(conversationRouteFor(item.dot))
+    if (item.dot !== 'chat') setSelectedDot(item.dot)
+    setShowConversationHistory(false); setError('')
+  }
+  const newChat = (dot: Conversation['dot'] = tab === 'dot-chat' ? selectedDot : 'chat') => { if (busy) stop(); setConversation(newConversation(dot)); setShowConversationHistory(false); setError('') }
 
-  const send = async (text = draft) => {
+  const send = async (text = draft, regenerate = false) => {
     const prompt = text.trim()
     if (!prompt || busy) return
     setError('')
-    const userMessage = makeMessage('user', prompt, selectedDot)
-    const current = { ...conversation, dot: tab === 'chat' ? selectedDot : conversation.dot, title: conversation.messages.length ? conversation.title : prompt.slice(0, 48), messages: [...conversation.messages, userMessage], updatedAt: Date.now() }
-    persistConversation(current); setDraft(''); setBusy(true)
+    const isSpecialist = tab === 'dot-chat' || conversation.dot !== 'chat'
+    const existingUser = regenerate ? [...conversation.messages].reverse().find(message => message.role === 'user') : undefined
+    const userMessage = existingUser || makeMessage('user', prompt, isSpecialist ? selectedDot : undefined)
+    const baseMessages = regenerate && existingUser ? conversation.messages.slice(0, conversation.messages.indexOf(existingUser) + 1) : conversation.messages
+    const current = { ...conversation, dot: isSpecialist ? selectedDot : 'chat' as const, title: baseMessages.length ? conversation.title : prompt.slice(0, 48), messages: regenerate && existingUser ? baseMessages : [...baseMessages, userMessage], updatedAt: Date.now() }
+    persistConversation(current); if (!regenerate) setDraft(''); setBusy(true)
     const controller = new AbortController(); abortRef.current = controller
     let streamed = ''
-    const placeholder = makeMessage('assistant', '', selectedDot)
+    const placeholder = makeMessage('assistant', '', isSpecialist ? selectedDot : undefined)
     persistConversation({ ...current, messages: [...current.messages, placeholder] })
     try {
-      const history = current.messages.slice(-10).map(message => `${message.role === 'user' ? 'User' : activeDot.name}: ${message.text}`).join('\n')
+      const history = buildConversationContext(current.messages, isSpecialist ? activeDot.name : 'JARVIS')
       const answer = await provider.generate({
         conversationId: conversation.id,
         model: settings.selectedModel || undefined,
-        system: activeDot.system,
+        system: isSpecialist ? activeDot.system : 'You are JARVIS, a thoughtful general-purpose AI assistant. Answer the user directly, help with explanations, reasoning and writing, and use the supplied conversation context for follow-up questions. Never claim access to tools or information you do not have.',
         prompt: `${history}\n\nRespond to the latest user message.`,
         signal: controller.signal,
         onText: value => {
@@ -120,11 +138,11 @@ export function IOSApp() {
       })
       const final = answer || streamed
       persistConversation({ ...current, messages: [...current.messages, { ...placeholder, text: final }], updatedAt: Date.now() })
-      if (settings.speakReplies) await speak(final)
+      if (settings.speakReplies) await speak(cleanTextForSpeech(final))
     } catch (cause) {
       if (!controller.signal.aborted && !(cause instanceof DOMException && cause.name === 'AbortError')) setError(String(cause))
       persistConversation({ ...current, messages: current.messages, updatedAt: Date.now() })
-    } finally { setBusy(false); abortRef.current = null; setVoiceState('off') }
+    } finally { setBusy(false); abortRef.current = null }
   }
 
   const stop = () => { abortRef.current?.abort(); void provider.cancel(conversation.id); setBusy(false) }
@@ -133,29 +151,40 @@ export function IOSApp() {
       const Voice = registerPlugin<any>('JarvisVoice')
       voiceRef.current = Voice
       await clearVoiceListeners()
-      voiceListeners.current.push(await Voice.addListener('speechState', (event: { state: string }) => { if (event.state === 'idle') setVoiceState('off') }))
-      setVoiceState('speaking')
-      await Voice.speak({ text, language: settings.language })
+      setSpeechPaused(false)
+      voiceListeners.current.push(await Voice.addListener('speechState', (event: { state: string }) => { if (event.state === 'idle') { setVoiceState('off'); setSpeechPaused(false) } else if (event.state === 'paused') { setVoiceState('paused'); setSpeechPaused(true) } else if (event.state === 'speaking') { setVoiceState('speaking'); setSpeechPaused(false) } }))
+      setVoiceState(transitionVoiceState(voiceState, 'speak'))
+      await Voice.speak({ text: cleanTextForSpeech(text), language: settings.language })
     }
     catch { setError('Native speech output is unavailable in this build.'); setVoiceState('off') }
   }
-  const stopSpeaking = async () => { try { await voiceRef.current?.stopSpeaking() } finally { setVoiceState('off') } }
+  const stopSpeaking = async () => { try { await voiceRef.current?.stopSpeaking() } finally { setVoiceState(transitionVoiceState(voiceState, 'stop')); setSpeechPaused(false) } }
+  const pauseSpeaking = async () => { try { await voiceRef.current?.pauseSpeaking(); setSpeechPaused(true); setVoiceState(transitionVoiceState(voiceState, 'pause')) } catch { setError('Speech could not be paused.') } }
+  const resumeSpeaking = async () => { try { await voiceRef.current?.resumeSpeaking(); setSpeechPaused(false); setVoiceState(transitionVoiceState(voiceState, 'resume')) } catch { setError('Speech could not be resumed.') } }
   const listen = async () => {
     if (voiceState === 'listening') {
       try { await voiceRef.current?.stopRecognition(); await clearVoiceListeners() } finally { setVoiceState('off') }
       return
     }
     try {
+      if (voiceState === 'speaking' || voiceState === 'paused') await stopSpeaking()
       const Voice = registerPlugin<any>('JarvisVoice')
       voiceRef.current = Voice
       voiceListeners.current.push(await Voice.addListener('transcription', (event: { text: string; final: boolean }) => {
         setDraft(event.text)
-        if (event.final && event.text.trim()) { void Voice.stopRecognition(); void clearVoiceListeners(); setVoiceState('off'); void send(event.text) }
+        if (event.final && event.text.trim()) { void Voice.stopRecognition(); void clearVoiceListeners(); setVoiceState(transitionVoiceState('listening', 'final')) }
       }))
       voiceListeners.current.push(await Voice.addListener('voiceError', (event: { message: string }) => { setVoiceState('off'); setError(`Speech recognition stopped: ${event.message}`); void clearVoiceListeners() }))
       await Voice.startRecognition({ language: settings.language })
-      setVoiceState('listening'); setError('')
+      setVoiceState(transitionVoiceState(voiceState, 'listen')); setError('')
     } catch (cause) { await clearVoiceListeners(); setVoiceState('off'); setError(`Speech recognition did not start: ${String(cause)}`) }
+  }
+  const regenerateLast = () => {
+    const lastUser = [...conversation.messages].reverse().find(message => message.role === 'user')
+    if (lastUser) void send(lastUser.text, true)
+  }
+  const copyResponse = async (text: string) => {
+    try { await navigator.clipboard.writeText(text) } catch { setError('Could not copy this response on this device.') }
   }
 
   const launchSkydive = async () => {
@@ -246,7 +275,7 @@ export function IOSApp() {
   const nav = [
     { id: 'dots' as const, label: 'Dots', icon: Bot },
     { id: 'skydive' as const, label: 'Skydive', icon: Radio },
-    { id: 'chat' as const, label: 'Normal Chat', icon: MessageCircle },
+    { id: 'conversation' as const, label: 'Conversation', icon: MessageCircle },
     { id: 'phone' as const, label: 'Phone Control', icon: Smartphone },
     { id: 'settings' as const, label: 'Settings', icon: Settings },
   ]
@@ -262,19 +291,20 @@ export function IOSApp() {
         <div className="agent-section-head"><div><span className="mobile-eyebrow">YOUR SPECIALISTS</span><small>Six focused ways to work with JARVIS</small></div><span>{DOTS.length} DOTS</span></div>
         <div className="mobile-dot-list">{DOTS.map((dot, index) => <button className="mobile-dot-card" key={dot.id} onClick={() => openDot(dot.id)} style={{ '--dot-color': dot.color } as React.CSSProperties}><span className="mobile-dot-orb">{dot.icon}</span><span className="mobile-dot-copy"><strong>{dot.name}</strong><small>{dot.role}</small></span><span className={`dot-readiness ${activeProviderReady ? 'ready' : ''}`}><i/>{activeProviderReady ? 'READY' : 'WAITING'}</span><ChevronRight size={15}/></button>)}</div>
         <button className="mobile-secondary-action" onClick={() => setTab('skydive')}><Sparkles size={16}/> Bring the Dots together <ChevronRight size={15}/></button>
-        {conversations.length > 0 && <><div className="mobile-section-title"><span>RECENT CONVERSATIONS</span><span>ON DEVICE</span></div><div className="mobile-history-list">{conversations.slice(0, 6).map(item => <button key={item.id} onClick={() => { setConversation(item); if (item.dot !== 'chat') setSelectedDot(item.dot); setTab('chat') }}><span>{item.title}</span><small>{item.messages.length} messages</small><ChevronRight size={14}/></button>)}</div></>}
+        {conversations.filter(item => item.dot !== 'chat').length > 0 && <><div className="mobile-section-title"><span>RECENT DOT SESSIONS</span><span>ON DEVICE</span></div><div className="mobile-history-list">{conversations.filter(item => item.dot !== 'chat').slice(0, 6).map(item => <button key={item.id} onClick={() => openConversationItem(item)}><span>{item.title}</span><small>{DOTS.find(dot => dot.id === item.dot)?.name} · {item.messages.length} messages</small><ChevronRight size={14}/></button>)}</div></>}
       </section>}
 
-      {tab === 'chat' && <section className="mobile-chat-page">
-        <div className="mobile-chat-head"><button className="mobile-back-button" onClick={() => setTab('dots')} aria-label="Back to Dots"><ChevronRight size={18}/></button><div><div className="mobile-chat-title"><span className="mobile-dot-orb" style={{ '--dot-color': activeDot.color } as React.CSSProperties}>{activeDot.icon}</span><div><h1>{activeDot.name}</h1><span>{activeDot.role}</span></div></div></div><button className="mobile-icon-button" onClick={() => newChat(selectedDot)} aria-label="New conversation"><Plus size={19}/></button></div>
-        <div className="chat-model-strip"><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span><span>{activeProviderName}{cloudProvider && settings.selectedModel ? ` · ${settings.selectedModel}` : ''}</span></div>
-        <div className="mobile-messages">{conversation.messages.length === 0 && <div className="mobile-chat-empty"><span className="chat-empty-orb"><i/></span><span className="chat-greeting">JARVIS · PERSONAL INTELLIGENCE</span><strong>How can I help<br/>you today?</strong><p>Private conversation on this iPhone when the selected on-device model is ready.</p></div>}
-          {conversation.messages.map(message => <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : activeDot.name}</small><p>{message.text || (busy ? 'Generating…' : '')}</p></article>)}<div ref={messagesEnd}/>
-          {error && <div className="mobile-error"><ShieldCheck size={16}/><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={15}/></button></div>}
+      {(tab === 'conversation' || tab === 'dot-chat') && <section className={`mobile-chat-page ${tab === 'conversation' ? 'general-conversation-page' : 'specialist-conversation-page'}`}>
+        <div className="conversation-ambient-blobs" aria-hidden="true"><i/><i/><i/></div>
+        <div className="mobile-chat-head">{tab === 'dot-chat' ? <button className="mobile-back-button" onClick={() => setTab('dots')} aria-label="Back to Dots"><ChevronRight size={18}/></button> : <span className="conversation-brand-orb"><i/></span>}<div className="mobile-chat-title"><span className="mobile-dot-orb" style={{ '--dot-color': tab === 'dot-chat' ? activeDot.color : '#8bbdff' } as React.CSSProperties}>{tab === 'dot-chat' ? activeDot.icon : <Sparkles size={15}/>}</span><div><h1>{tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</h1><span>{tab === 'dot-chat' ? activeDot.role : 'Personal Intelligence · General Assistant'}</span></div></div><button className="mobile-icon-button" onClick={() => setShowConversationHistory(old => !old)} aria-label="Conversation history"><Clock3 size={17}/></button><button className="mobile-icon-button" onClick={() => newChat()} aria-label="New conversation"><Plus size={19}/></button></div>
+        <div className="chat-model-strip"><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span><span>{activeProviderName}{(cloudProvider || settings.provider === 'ollama') && settings.selectedModel ? ` · ${settings.selectedModel}` : ''}</span></div>
+        {showConversationHistory && <div className="conversation-history-panel"><div><strong>CONVERSATIONS</strong><button onClick={() => setShowConversationHistory(false)} aria-label="Close history"><X size={16}/></button></div>{conversations.filter(item => tab === 'conversation' ? item.dot === 'chat' : item.dot === selectedDot).slice(0, 12).map(item => <button key={item.id} onClick={() => openConversationItem(item)}><span>{item.title}</span><small>{item.messages.length} messages</small></button>)}<button className="history-new-button" onClick={() => newChat()}>＋ New conversation</button></div>}
+        <div className="mobile-messages">{conversation.messages.length === 0 && <div className="mobile-chat-empty"><span className="chat-empty-orb"><i/></span><span className="chat-greeting">JARVIS · PERSONAL INTELLIGENCE</span><strong>{tab === 'dot-chat' ? `Ask ${activeDot.name}` : 'How can I help you today?'}</strong><p>{tab === 'dot-chat' ? `${activeDot.role} · Powered by your selected model.` : 'Ask anything. Your conversation is saved on this iPhone.'}</p></div>}
+          {conversation.messages.map(message => <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</small><p>{message.text || (busy ? 'Generating…' : '')}</p>{message.role === 'assistant' && message.text && <div className="message-actions"><button onClick={() => void copyResponse(message.text)} aria-label="Copy response"><Copy size={13}/></button><button onClick={() => { setSpeechPaused(false); void speak(cleanTextForSpeech(message.text)) }} aria-label="Play response"><Play size={13}/></button>{!busy && message.id === [...conversation.messages].reverse().find(item => item.role === 'assistant')?.id && <button onClick={regenerateLast} aria-label="Regenerate response"><Activity size={13}/></button>}</div>}</article>)}<div ref={messagesEnd}/>
+          {error && <div className="mobile-error"><ShieldCheck size={16}/><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={15}/></button>{[...conversation.messages].some(message => message.role === 'user') && !busy && <button onClick={regenerateLast}>Retry</button>}</div>}
         </div>
-        <div className="mobile-composer"><textarea value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder="Ask your Dot…" rows={2}/><div className="mobile-composer-tools">{voiceState === 'speaking' ? <button className="voice-live" onClick={() => void stopSpeaking()} aria-label="Stop speaking"><CircleStop size={17}/></button> : <button className={voiceState === 'listening' ? 'voice-live' : ''} onClick={() => void listen()} disabled={busy} aria-label={voiceState === 'listening' ? 'Stop listening' : 'Speak a message'}><Mic size={17}/></button>}<span>{voiceState === 'listening' ? 'Listening…' : voiceState === 'speaking' ? 'Speaking…' : 'Stored on this iPhone'}</span>{busy ? <button className="mobile-send-button stop" onClick={stop} aria-label="Stop generation"><Square size={15}/></button> : <button className="mobile-send-button" onClick={() => void send()} disabled={!draft.trim()} aria-label="Send message"><ArrowUp size={18}/></button>}</div></div>
+        <div className="mobile-composer"><textarea value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={tab === 'dot-chat' ? `Ask ${activeDot.name}…` : 'Ask anything…'} rows={2}/><div className="mobile-composer-tools">{(voiceState === 'speaking' || voiceState === 'paused') ? <><button className="voice-live" onClick={() => speechPaused ? void resumeSpeaking() : void pauseSpeaking()} aria-label={speechPaused ? 'Resume speaking' : 'Pause speaking'}>{speechPaused ? <Play size={16}/> : <Pause size={16}/>}</button><button onClick={() => void stopSpeaking()} aria-label="Stop speaking"><CircleStop size={17}/></button></> : <button className={voiceState === 'listening' ? 'voice-live' : ''} onClick={() => void listen()} disabled={busy} aria-label={voiceState === 'listening' ? 'Stop listening' : 'Speak a message'}><Mic size={17}/></button>}<span>{voiceState === 'listening' ? 'Listening · review text before sending' : voiceState === 'speaking' || voiceState === 'paused' ? speechPaused ? 'Speech paused' : 'Speaking response…' : settings.provider === 'foundation' ? 'Stored on this iPhone' : settings.provider === 'ollama' ? 'Sent to configured Ollama server' : 'Sent to selected cloud provider'}</span>{busy ? <button className="mobile-send-button stop" onClick={stop} aria-label="Stop generation"><Square size={15}/></button> : <button className="mobile-send-button" onClick={() => void send()} disabled={!draft.trim()} aria-label="Send message"><ArrowUp size={18}/></button>}</div></div>
       </section>}
-
       {tab === 'skydive' && <section className="mobile-page mobile-skydive-page"><div className="skydive-heading"><div><span className="mobile-eyebrow">JARVIS COLLABORATION</span><h1>Skydive</h1></div><span className={`skydive-state ${busy ? 'running' : ''}`}><i/>{busy ? 'IN PROGRESS' : 'READY'}</span></div><p className="mobile-lede">A focused team of Dots works through your task in sequence and shares real handoff results.</p>
         <div className="workflow-panel"><div className="workflow-panel-head"><span>AGENT WORKFLOW</span><small>{steps.length ? 'LIVE EXECUTION STATE' : 'ROSTER · IDLE'}</small></div><div className="workflow-map"><svg viewBox="0 0 320 236" preserveAspectRatio="none" aria-hidden="true"><path d="M160 115 L70 46 M160 115 L250 46 M160 115 L70 190 M160 115 L250 190"/><path className={busy ? 'flow-active' : ''} d="M160 115 L70 46 M160 115 L250 46 M160 115 L70 190 M160 115 L250 190"/></svg><div className={`workflow-core ${busy ? 'active' : ''}`}><span className="workflow-core-glyph">S</span><strong>SKYDIVE</strong><small>{busy ? 'COORDINATING' : steps.length ? 'TASK COMPLETE' : 'STANDING BY'}</small></div>{DOTS.slice(0,4).map((dot,index)=>{const step=steps.find(item=>item.dot===dot.id);const state=step?.state||'idle';return <div key={dot.id} className={`workflow-node node-${index} ${state}`} style={{'--dot-color':dot.color} as React.CSSProperties}><span>{dot.icon}</span><strong>{dot.name.replace(' Dot','')}</strong><small>{state==='running'?'Working':state==='done'?'Result ready':state==='queued'?'Queued':'Idle'}</small></div>})}</div><div className="workflow-caption"><i/>{busy?'Agent status follows the active local inference request.':steps.length?'Latest execution state':'No agents are running yet.'}</div></div>
         <label className="mobile-task-field"><span>WHAT SHOULD THE TEAM DO?</span><textarea value={skydiveTask} onChange={event => setSkydiveTask(event.target.value)} placeholder="Research an idea, build a plan, review code…" rows={3}/></label>
@@ -298,7 +328,7 @@ export function IOSApp() {
         <div className="mobile-settings-group"><div className="mobile-settings-title">LOCAL DATA</div><div className="mobile-setting"><span>Conversations on device</span><strong>{conversations.length}</strong></div><div className="mobile-setting"><span>Windows or desktop dependency</span><strong className="mobile-good">None for local AI</strong></div><button className="mobile-danger-action" onClick={() => { if (window.confirm('Delete all JARVIS conversations stored on this iPhone?')) { setConversations([]); setConversation(newConversation('chat')) } }}><Trash2 size={16}/> Delete local conversations</button></div>
       </section>}
     </main>
-    <nav className="mobile-nav" aria-label="Primary navigation">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'mobile-nav-item is-active' : 'mobile-nav-item'} onClick={() => setTab(id)}><Icon size={18}/><span>{label}</span></button>)}</nav>
+    <nav className="mobile-nav" aria-label="Primary navigation">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'mobile-nav-item is-active' : 'mobile-nav-item'} onClick={() => id === 'conversation' ? openConversation() : setTab(id)}><Icon size={18}/><span>{label}</span></button>)}</nav>
     {showSetup && <div className="mobile-setup-backdrop"><section className="mobile-setup"><button className="mobile-setup-close" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }} aria-label="Close setup"><X size={19}/></button><span className="mobile-setup-core"><span/></span><div className="mobile-eyebrow">PRIVATE AI · ON THIS IPHONE</div><h2>Your JARVIS,<br/>independent.</h2><p>Choose Apple’s on-device provider for offline use, or connect OpenAI, Gemini, DeepSeek or Grok with your own API key. Cloud providers send prompts online and may charge your account. Ollama is optional and requires its server to be reachable; Apple on-device AI does not depend on a PC.</p><div className="mobile-setup-state"><span className={providerStatus.available ? 'ready' : ''}/><div><strong>{providerStatus.name}</strong><small>{providerStatus.detail}</small></div></div><button className="mobile-primary" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>{providerStatus.available ? 'Start using JARVIS' : 'Continue to provider setup'} <ChevronRight size={16}/></button><button className="mobile-setup-settings" onClick={() => { setTab('settings'); setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>Review provider options</button></section></div>}
   </div>
 }
