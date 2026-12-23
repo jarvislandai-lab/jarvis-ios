@@ -4,7 +4,7 @@ import { runSkydive } from '../src/services/skydive.ts'
 import { DEFAULT_SETTINGS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory } from '../src/services/storage.ts'
 import { providers } from '../src/services/provider.ts'
 import { recommendModels } from '../src/services/model-manager.ts'
-import { buildConversationContext, cleanTextForSpeech, conversationRouteFor, transitionVoiceState } from '../src/services/conversation.ts'
+import { buildConversationContext, cleanTextForSpeech, conversationRouteFor, LANGUAGE_DIRECTIVE, transitionVoiceState } from '../src/services/conversation.ts'
 
 test('Skydive runs selected local agents sequentially and hands prior output forward', async () => {
   const calls = []
@@ -136,4 +136,19 @@ test('voice UI state handles listening, review, playback controls, and errors', 
 
 test('spoken text omits fenced code and formatting syntax', () => {
   assert.equal(cleanTextForSpeech('## Answer **hello** `name`\n```js\nsecret()\n```'), 'Answer hello name Code block omitted.')
+})
+
+test('assistant language instruction follows Armenian, Russian, English and natural language switching', () => {
+  assert.match(LANGUAGE_DIRECTIVE, /Armenian, Russian, or English/)
+  assert.match(LANGUAGE_DIRECTIVE, /language switch mid-conversation/)
+  assert.match(LANGUAGE_DIRECTIVE, /Do not translate/)
+})
+
+test('automatic recognition language and voice controls persist without claiming device support', () => {
+  const data = new Map()
+  globalThis.localStorage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
+  saveSettings({ ...DEFAULT_SETTINGS, language: 'auto', voiceIdentifier: 'system.voice.id', speechRate: 0.52 })
+  assert.equal(loadSettings().language, 'auto')
+  assert.equal(loadSettings().voiceIdentifier, 'system.voice.id')
+  assert.equal(loadSettings().speechRate, 0.52)
 })

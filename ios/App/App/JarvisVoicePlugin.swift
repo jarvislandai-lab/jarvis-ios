@@ -1,6 +1,7 @@
 import AVFoundation
 import Capacitor
 import Contacts
+import NaturalLanguage
 import Photos
 import Speech
 import UIKit
@@ -17,6 +18,7 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
         CAPPluginMethod(name: "pauseSpeaking", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resumeSpeaking", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopSpeaking", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "voiceCapabilities", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openURL", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "findContact", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readImages", returnType: CAPPluginReturnPromise)
@@ -51,7 +53,8 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
     @objc func startRecognition(_ call: CAPPluginCall) {
         live = call.getBool("conversation") ?? false
         stopAudio()
-        let language = call.getString("language") ?? "en-US"
+        let requestedLanguage = call.getString("language") ?? "auto"
+        let language = requestedLanguage == "auto" ? preferredSpeechLocale() : requestedLanguage
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)), recognizer.isAvailable else {
             call.reject("Speech recognition is unavailable for \(language) on this iPhone.")
             return
@@ -105,6 +108,33 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
         }
     }
 
+    /// Reports the locales and voices that this installed iOS runtime actually exposes.
+    @objc func voiceCapabilities(_ call: CAPPluginCall) {
+        let locales = SFSpeechRecognizer.supportedLocales().map { $0.identifier }.sorted()
+        let recognition = ["en-US", "ru-RU", "hy-AM"].map { identifier -> [String: Any] in
+            guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: identifier)) else {
+                return ["language": identifier, "supported": false, "available": false, "onDevice": false]
+            }
+            return ["language": identifier, "supported": locales.contains(identifier), "available": recognizer.isAvailable, "onDevice": recognizer.supportsOnDeviceRecognition]
+        }
+        let voices = AVSpeechSynthesisVoice.speechVoices().map { voice -> [String: Any] in
+            ["identifier": voice.identifier, "name": voice.name, "language": voice.language,
+             "quality": voice.quality == .premium ? "premium" : voice.quality == .enhanced ? "enhanced" : "default"]
+        }.sorted { ($0["language"] as? String ?? "") < ($1["language"] as? String ?? "") }
+        call.resolve(["recognition": recognition, "voices": voices, "preferredLanguages": Locale.preferredLanguages])
+    }
+
+    private func preferredSpeechLocale() -> String {
+        let supported = SFSpeechRecognizer.supportedLocales().map { $0.identifier }.filter { identifier in
+            SFSpeechRecognizer(locale: Locale(identifier: identifier))?.supportsOnDeviceRecognition == true
+        }
+        for preferred in Locale.preferredLanguages {
+            if let match = supported.first(where: { $0 == preferred }) { return match }
+            if let match = supported.first(where: { $0.hasPrefix(String(preferred.prefix(2)) + "-") }) { return match }
+        }
+        return "en-US"
+    }
+
     @objc func stopRecognition(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             if call.getBool("end") ?? false { self.live = false }
@@ -115,26 +145,41 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
 
     @objc func speak(_ call: CAPPluginCall) {
         guard let text = call.getString("text"), !text.isEmpty else { call.reject("Text is required."); return }
-        let language = call.getString("language") ?? "en-US"
+        let requestedLanguage = call.getString("language") ?? "auto"
+        let language = requestedLanguage == "auto" ? detectedSpeechLanguage(text) : requestedLanguage
+        let requestedVoice = call.getString("voiceIdentifier")
         DispatchQueue.main.async {
             if !(call.getBool("queue") ?? false) { self.synthesizer.stopSpeaking(at: .immediate) }
             let utterance = AVSpeechUtterance(string: text)
-            utterance.voice = self.bestVoice(language)
+            utterance.voice = self.bestVoice(language, requestedIdentifier: requestedVoice)
             let rate = call.getFloat("rate") ?? AVSpeechUtteranceDefaultSpeechRate
-            utterance.rate = min(max(rate, 0.4), 0.6)
+            utterance.rate = min(max(rate, 0.38), 0.58)
+            utterance.pitchMultiplier = min(max(call.getFloat("pitch") ?? 1.0, 0.8), 1.2)
             utterance.postUtteranceDelay = 0.12
             self.synthesizer.speak(utterance)
             self.notifyListeners("speechState", data: ["state": "speaking"])
-            call.resolve(["state": "speaking", "language": language])
+            call.resolve(["state": "speaking", "language": language, "voice": utterance.voice?.identifier ?? "system-default"])
         }
     }
 
     /// Premium or enhanced voice if the user has downloaded one; otherwise the system default.
-    private func bestVoice(_ language: String) -> AVSpeechSynthesisVoice? {
-        let better = AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language == language && $0.quality.rawValue > AVSpeechSynthesisVoiceQuality.default.rawValue }
-            .max { $0.quality.rawValue < $1.quality.rawValue }
-        return better ?? AVSpeechSynthesisVoice(language: language)
+    private func detectedSpeechLanguage(_ text: String) -> String {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        switch recognizer.dominantLanguage {
+        case .some(.armenian): return "hy-AM"
+        case .some(.russian): return "ru-RU"
+        case .some(.english): return "en-US"
+        default: return Locale.preferredLanguages.first ?? "en-US"
+        }
+    }
+
+    private func bestVoice(_ language: String, requestedIdentifier: String?) -> AVSpeechSynthesisVoice? {
+        let all = AVSpeechSynthesisVoice.speechVoices()
+        if let identifier = requestedIdentifier,
+           let selected = all.first(where: { $0.identifier == identifier && $0.language == language }) { return selected }
+        let matching = all.filter { $0.language == language }
+        return matching.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: language)
     }
 
     @objc func pauseSpeaking(_ call: CAPPluginCall) {

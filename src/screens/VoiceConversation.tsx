@@ -4,12 +4,12 @@ import { createVad, endpointDelay, ENDPOINTS, isBargeIn, nextPhase, retryDelay, 
 import { VoiceOrb, type OrbSignal } from './VoiceOrb'
 
 const Voice = registerPlugin<any>('JarvisVoice')
-type Props = { language: string; provider: string; busy: boolean; ask: (text: string, retry: boolean, onText: (text: string) => void) => Promise<string | undefined>; cancel: () => void; activity: string; speakable: (text: string) => string; close: () => void }
+type Props = { language: string; voiceIdentifier: string; speechRate: number; provider: string; busy: boolean; ask: (text: string, retry: boolean, onText: (text: string) => void) => Promise<string | undefined>; cancel: () => void; activity: string; speakable: (text: string) => string; close: () => void }
 export function VoiceConversation(props: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [heard, setHeard] = useState(''), [reply, setReply] = useState(''), [problem, setProblem] = useState('')
   const signal = useRef<OrbSignal>({ level: 0, pulse: 0 })
-  const [rate, setRate] = useState(() => Number(localStorage.getItem('jarvis.voice.rate')) || 0.5)
+  const [rate, setRate] = useState(() => Number(localStorage.getItem('jarvis.voice.rate')) || props.speechRate)
   const rateRef = useRef(rate); rateRef.current = rate
   const latest = useRef(props); latest.current = props
   const [pace, setPace] = useState<Pace>(() => (localStorage.getItem('jarvis.voice.pace') as Pace) in ENDPOINTS ? localStorage.getItem('jarvis.voice.pace') as Pace : 'normal')
@@ -35,7 +35,7 @@ export function VoiceConversation(props: Props) {
   const say = (text: string) => {
     const clean = latest.current.speakable(text); if (!clean) return
     s.current.reply += ` ${clean}`; s.current.pending++; go('chunk')
-    void Voice.speak({ text: clean, language: latest.current.language, queue: true, rate: rateRef.current }).catch(fail)
+    void Voice.speak({ text: clean, language: latest.current.language, voiceIdentifier: latest.current.voiceIdentifier || undefined, queue: true, rate: rateRef.current }).catch(fail)
   }
   const answer = async (text: string) => {
     const state = s.current, turn = ++state.turn

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { registerPlugin } from '@capacitor/core'
-import { Activity, ArrowUp, Bot, Home, Check, ChevronRight, CircleStop, Clock3, Copy, Cpu, MessageCircle, Mic, Pause, Play, Plus, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
+import { Activity, ArrowUp, Bot, Home, Check, ChevronRight, CircleStop, Clock3, Copy, Cpu, MessageCircle, Mic, Pause, Play, Plus, Plug, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
 import { DOTS, type ChatMessage, type CloudProviderId, type Conversation, type DotId, type ProviderStatus } from './services/types'
 import { CLOUD_PROVIDERS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory, type MobileSettings, type MobileTheme, type SkydiveRecord } from './services/storage'
 import { providers } from './services/provider'
-import { buildConversationContext, cleanTextForSpeech, conversationRouteFor, transitionVoiceState } from './services/conversation'
+import { buildConversationContext, cleanTextForSpeech, conversationRouteFor, LANGUAGE_DIRECTIVE, transitionVoiceState } from './services/conversation'
 import { recommendModels } from './services/model-manager'
 import { runSkydive, type SkydiveStep } from './services/skydive'
 import { ActionsScreen } from './screens/ActionsScreen'
@@ -13,9 +13,12 @@ import { parseCommand } from './services/commands'
 import { readImages, runCommand } from './services/device'
 import { VoiceConversation } from './screens/VoiceConversation'
 import { VoiceOrb } from './screens/VoiceOrb'
+import { AssistantScreen } from './screens/AssistantScreen'
+import { IntegrationsScreen } from './screens/IntegrationsScreen'
+import { loadDocuments, loadMemories, loadNotes, loadTasks, loadWorkflows, relevantMemories, saveDocuments, saveMemories, saveNotes, saveTasks, saveWorkflows, searchKnowledge, type AssistantNote, type AssistantTask, type KnowledgeDocument, type MemoryItem, type Workflow } from './services/assistant-data'
 import './ios-app.css'
 
-type Tab = 'home' | 'dots' | 'dot-chat' | 'skydive' | 'conversation' | 'phone' | 'settings'
+type Tab = 'home' | 'dots' | 'dot-chat' | 'skydive' | 'conversation' | 'assistant' | 'phone' | 'integrations' | 'settings'
 const makeMessage = (role: ChatMessage['role'], text: string, dot?: DotId): ChatMessage => ({ id: crypto.randomUUID(), role, text, createdAt: Date.now(), dot })
 
 export function IOSApp() {
@@ -24,6 +27,11 @@ export function IOSApp() {
   const [conversations, setConversations] = useState(loadConversations)
   const [providerStatus, setProviderStatus] = useState<ProviderStatus>({ id: 'foundation', available: false, name: 'Checking on-device model…', detail: 'Checking Apple Foundation Models on this device.', onDevice: true, requiresDownload: false, initializing: true })
   const [conversation, setConversation] = useState<Conversation>(() => newConversation('chat'))
+  const [memories, setMemories] = useState<MemoryItem[]>(loadMemories)
+  const [tasks, setTasks] = useState<AssistantTask[]>(loadTasks)
+  const [notes, setNotes] = useState<AssistantNote[]>(loadNotes)
+  const [workflows, setWorkflows] = useState<Workflow[]>(loadWorkflows)
+  const [documents, setDocuments] = useState<KnowledgeDocument[]>(loadDocuments)
   const [selectedDot, setSelectedDot] = useState<DotId>(settings.selectedDot)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,7 +43,9 @@ export function IOSApp() {
   const [skydiveHistory, setSkydiveHistory] = useState<SkydiveRecord[]>(loadSkydiveHistory)
   const [voiceState, setVoiceState] = useState<'off' | 'listening' | 'speaking' | 'paused'>('off')
   const [speechPaused, setSpeechPaused] = useState(false)
+  const [voiceCapabilities, setVoiceCapabilities] = useState<{ recognition: { language: string; supported: boolean; available: boolean; onDevice: boolean }[]; voices: { identifier: string; name: string; language: string; quality: string }[] } | null>(null)
   const [showConversationHistory, setShowConversationHistory] = useState(false)
+  const [assistantStartPage, setAssistantStartPage] = useState<'hub' | 'knowledge'>('hub')
   const [modelTest, setModelTest] = useState('')
   const [cloudConfigured, setCloudConfigured] = useState<Record<CloudProviderId, boolean>>({ openai: false, gemini: false, deepseek: false, grok: false })
   const [cloudVerified, setCloudVerified] = useState<CloudProviderId | null>(null)
@@ -62,6 +72,10 @@ export function IOSApp() {
   }
   useEffect(() => { void initializeProvider() }, [])
   useEffect(() => {
+    const Voice = registerPlugin<any>('JarvisVoice')
+    void Voice.voiceCapabilities().then((value: typeof voiceCapabilities) => setVoiceCapabilities(value)).catch(() => setVoiceCapabilities(null))
+  }, [])
+  useEffect(() => {
     if (!settings.ollamaEndpoint) return
     void (async () => { try { await providers.ollama.configure?.(settings.ollamaEndpoint); const models = await providers.ollama.listModels?.(); if (models) setOllamaModels(models) } catch (cause) { setOllamaNotice(`Saved Ollama server is unavailable: ${String(cause)}`) } })()
   }, [])
@@ -71,6 +85,11 @@ export function IOSApp() {
     })).then(entries => setCloudConfigured(Object.fromEntries(entries) as Record<CloudProviderId, boolean>))
   }, [])
   useEffect(() => { saveConversations(conversations) }, [conversations])
+  useEffect(() => { saveMemories(memories) }, [memories])
+  useEffect(() => { saveTasks(tasks) }, [tasks])
+  useEffect(() => { saveNotes(notes) }, [notes])
+  useEffect(() => { saveWorkflows(workflows) }, [workflows])
+  useEffect(() => { saveDocuments(documents) }, [documents])
   useEffect(() => { saveSettings(settings) }, [settings])
   useEffect(() => { messagesEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [conversation.messages, busy])
   useEffect(() => () => { abortRef.current?.abort() }, [])
@@ -156,11 +175,20 @@ export function IOSApp() {
     })
     try {
       const history = buildConversationContext(current.messages, isSpecialist ? activeDot.name : 'JARVIS')
+      const remembered = relevantMemories(memories, prompt)
+      const sources = searchKnowledge(documents, prompt)
+      let personalContext = ''
+      if (remembered.length) personalContext += `\n\n<user_approved_memory>\n${remembered.map(item => `[${item.kind}] ${item.text}`).join('\n')}\n</user_approved_memory>`
+      if (sources.length) personalContext += `\n\n<retrieved_document_sources>\n${sources.map(source => `[${source.documentName}${source.page ? `, page ${source.page}` : ''}] ${source.text}`).join('\n\n')}\n</retrieved_document_sources>`
+      if (personalContext && settings.provider !== 'foundation') {
+        const sendKind = [remembered.length ? 'saved personal memories' : '', sources.length ? 'document excerpts' : ''].filter(Boolean).join(' and ')
+        if (!window.confirm(`Send ${sendKind} to ${activeProviderName} for this answer?`)) personalContext = ''
+      }
       const answer = await provider.generate({
         conversationId: base.id,
         model: settings.selectedModel || undefined,
-        system: isSpecialist ? activeDot.system : 'You are JARVIS, a thoughtful general-purpose AI assistant. Answer the user directly, help with explanations, reasoning and writing, and use the supplied conversation context for follow-up questions. Never claim access to tools or information you do not have.',
-        prompt: `${history}${seen}\n\nRespond to the latest user message.`,
+        system: `${isSpecialist ? activeDot.system : 'You are JARVIS, a thoughtful general-purpose AI assistant. Answer the user directly, help with explanations, reasoning and writing, and use the supplied conversation context for follow-up questions. Never claim access to tools or information you do not have.'}\n\n${LANGUAGE_DIRECTIVE}`,
+        prompt: `${history}${seen}${personalContext}\n\nWhen retrieved document sources are present, answer from those excerpts and cite their exact filename and page when available. If they do not contain the answer, say so. Respond to the latest user message.`,
         signal: controller.signal,
         onText: value => {
           if (abortRef.current !== controller || controller.signal.aborted) return
@@ -188,7 +216,7 @@ export function IOSApp() {
       setSpeechPaused(false)
       voiceListeners.current.push(await Voice.addListener('speechState', (event: { state: string }) => { if (event.state === 'idle') { setVoiceState('off'); setSpeechPaused(false) } else if (event.state === 'paused') { setVoiceState('paused'); setSpeechPaused(true) } else if (event.state === 'speaking') { setVoiceState('speaking'); setSpeechPaused(false) } }))
       setVoiceState(transitionVoiceState(voiceState, 'speak'))
-      await Voice.speak({ text: cleanTextForSpeech(text), language: settings.language })
+      await Voice.speak({ text: cleanTextForSpeech(text), language: settings.language, voiceIdentifier: settings.voiceIdentifier || undefined, rate: settings.speechRate })
     }
     catch { setError('Native speech output is unavailable in this build.'); setVoiceState('off') }
   }
@@ -319,13 +347,15 @@ export function IOSApp() {
     { id: 'dots' as const, label: 'Dots', icon: Bot },
     { id: 'conversation' as const, label: 'Chat', icon: MessageCircle },
     { id: 'phone' as const, label: 'Actions', icon: Smartphone },
+    { id: 'integrations' as const, label: 'Integrations', icon: Plug },
     { id: 'settings' as const, label: 'Settings', icon: Settings },
   ]
 
   return <div className={`mobile-shell ${tab === 'home' ? 'is-home' : ''}`} data-theme={settings.theme}>
-    {tab !== 'home' && <header className="mobile-header"><div className="mobile-brand"><span className="mobile-mark"><span/></span><div><strong>JARVIS</strong><small>PERSONAL INTELLIGENCE</small></div></div><span className={`mobile-provider-dot ${activeProviderReady ? 'ready' : ''}`} title={activeProviderDetail}/></header>}
+    {tab !== 'home' && tab !== 'integrations' && <header className="mobile-header"><div className="mobile-brand"><span className="mobile-mark"><span/></span><div><strong>JARVIS</strong><small>PERSONAL INTELLIGENCE</small></div></div><span className={`mobile-provider-dot ${activeProviderReady ? 'ready' : ''}`} title={activeProviderDetail}/></header>}
     <main key={tab} className={`mobile-content ${tab === 'conversation' || tab === 'dot-chat' ? 'is-chat' : ''}`}>
-      {tab === 'home' && <HomeScreen name={settings.userName} busy={busy} onAsk={askNewChat} onVoice={() => { openConversation(); setVoiceLive(true) }} />}
+      {tab === 'home' && <HomeScreen name={settings.userName} busy={busy} onAsk={askNewChat} onVoice={() => { openConversation(); setVoiceLive(true) }} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} />}
+      {tab === 'assistant' && <AssistantScreen memories={memories} setMemories={setMemories} tasks={tasks} setTasks={setTasks} notes={notes} setNotes={setNotes} workflows={workflows} setWorkflows={setWorkflows} documents={documents} setDocuments={setDocuments} ask={askNewChat} speak={text => { void speak(text) }} onPhoneActions={() => setTab('phone')} startPage={assistantStartPage} />}
       {tab === 'dots' && <section className="mobile-page dots-home">
         <div className="dots-status-line"><span className="mobile-eyebrow">JARVIS INTELLIGENCE</span><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span></div>
         <article className={`mobile-model-banner ${activeProviderReady ? 'is-ready' : ''}`}><span className="mobile-model-icon"><Cpu size={17}/></span><div><strong>{activeProviderName}</strong><small>{activeProviderDetail}</small></div><span className="mobile-model-state">{activeProviderReady ? 'READY' : 'CHECK'}</span></article>
@@ -357,7 +387,9 @@ export function IOSApp() {
         {error && <div className="mobile-error"><ShieldCheck size={16}/><span>{error}</span></div>}
       </section>}
 
-      {tab === 'phone' && <ActionsScreen run={askNewChat} busy={busy} />}
+      {tab === 'phone' && <ActionsScreen run={askNewChat} busy={busy} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} />}
+
+      {tab === 'integrations' && <IntegrationsScreen provider={settings.provider} providerStatus={providerStatus} cloudConfigured={cloudConfigured} cloudVerified={cloudVerified} ollamaConfigured={!!settings.ollamaEndpoint} ollamaVerified={ollamaVerified} model={settings.selectedModel} documentCount={documents.length} onModels={() => setTab('settings')} onKnowledge={() => { setAssistantStartPage('knowledge'); setTab('assistant') }} onPhone={() => setTab('phone')} />}
 
       {tab === 'settings' && <section className="mobile-page settings-page"><div className="settings-page-head"><div><span className="mobile-eyebrow">DEVICE & INTELLIGENCE</span><h1>Model Manager</h1></div><span className="settings-device-mark"><Cpu size={17}/></span></div><p className="mobile-lede">Choose Apple on-device AI, connect a local Ollama server, or use your own cloud API keys.</p>
         <div className="model-manager-summary"><span className="model-manager-mark">J</span><div><strong>{activeProviderName}</strong><small>{activeProviderReady ? settings.provider === 'foundation' ? 'Available on this iPhone' : settings.provider === 'ollama' ? `Ollama server inference verified · ${settings.selectedModel}` : `Online inference verified · ${settings.selectedModel}` : settings.provider === 'foundation' ? providerStatus.detail : settings.provider === 'ollama' ? 'Inference runs on your configured Ollama server; this is not an on-device Ollama runtime.' : cloudProvider ? cloudConfigured[cloudProvider.id] ? 'Key saved; run the model test to verify inference.' : 'Add an API key to connect this provider.' : 'Native GGUF runtime is not bundled.'}</small></div><span className={`model-state-dot ${activeProviderReady?'ready':''}`}/></div>
@@ -366,12 +398,12 @@ export function IOSApp() {
         {cloudProvider && <div className="mobile-settings-group cloud-config"><div className="mobile-settings-title">{cloudProvider.name.toUpperCase()} · API KEY & MODEL</div><p className="cloud-disclosure">Cloud requests leave this iPhone and go to {cloudProvider.name}. Provider charges, retention, account rules and privacy terms apply. JARVIS stores your key only in this iPhone’s Keychain.</p><label className="cloud-key-field"><span>{cloudConfigured[cloudProvider.id] ? 'Replace API key' : 'API key'}</span><input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={cloudConfigured[cloudProvider.id] ? 'Enter a replacement key' : 'Paste your provider API key'} value={cloudKeyDraft} onChange={event => setCloudKeyDraft(event.target.value)} /></label><div className="cloud-actions"><button className="mobile-primary" onClick={() => void saveCloudKey()} disabled={!cloudKeyDraft.trim()}>{cloudConfigured[cloudProvider.id] ? 'Update key & load models' : 'Save key & load models'}</button>{cloudConfigured[cloudProvider.id] && <button className="cloud-delete-button" onClick={() => void deleteCloudKey()}>Remove key</button>}</div>{cloudConfigured[cloudProvider.id] && <><label className="mobile-select-row cloud-model-select"><span>Model from provider</span><select value={settings.selectedModel} onChange={event => { setCloudVerified(null); setSettings(old => ({ ...old, selectedModel: event.target.value })) }}><option value="">Choose model…</option>{(cloudModels[cloudProvider.id] || []).map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label><button className="mobile-secondary-action" onClick={() => void reloadCloudModels()}><Activity size={16}/> Refresh provider model list <ChevronRight size={15}/></button><button className="mobile-secondary-action" onClick={() => void testLocalModel()} disabled={!settings.selectedModel}><Check size={16}/> Send real model test request <ChevronRight size={15}/></button></>}{cloudNotice && <p className="cloud-notice">{cloudNotice}</p>}{modelTest && settings.provider !== 'foundation' && <p className="mobile-model-test-result">{modelTest}</p>}<a className="cloud-key-help" href={cloudProvider.url} target="_blank" rel="noreferrer">Open {cloudProvider.name} API key page <ChevronRight size={14}/></a></div>}
         <div className="mobile-settings-group"><div className="mobile-settings-title">YOUR NAME</div><label className="cloud-key-field"><span>Shown on the home screen</span><input value={settings.userName} maxLength={30} onChange={event => setSettings(old => ({ ...old, userName: event.target.value }))} /></label></div>
         <div className="mobile-settings-group model-groups"><div className="mobile-settings-title">ON-DEVICE MODEL · AUTOMATIC SELECTION</div><button className={`mobile-toggle-row ${settings.selectionMode === 'automatic' ? 'on' : ''}`} onClick={() => setSettings(old => old.selectionMode === 'automatic' ? { ...old, selectionMode: 'manual' } : { ...old, selectionMode: 'automatic', provider: 'foundation' })}><Cpu size={18}/><span><strong>Automatic model selection</strong><small>{settings.selectionMode === 'automatic' ? 'Choose the compatible Apple system model when it is available.' : 'Manual provider preference is active.'}</small></span><i/></button><article className="ios-recommended-model"><div className="ios-recommendation-tag">{modelRecommendation?.recommended ? 'RECOMMENDED FOR THIS IPHONE' : 'BEST AVAILABLE ON-DEVICE OPTION'}</div><strong>{modelRecommendation?.name || 'Apple Foundation Models'}</strong><p>{modelRecommendation?.reason || 'Runtime compatibility is checked by the native iPhone app.'} {modelRecommendation?.storageDescription || 'iOS manages the system model; JARVIS does not bundle a downloadable model.'}</p><div className="ios-model-facts"><span>Model size<strong>{modelRecommendation?.sizeDescription || 'System-managed'}</strong></span><span>Memory<strong>{modelRecommendation?.memoryDescription || 'iOS-managed'}</strong></span><span>Performance<strong>{modelRecommendation?.performanceDescription || 'Not measured'}</strong></span></div><button className="mobile-secondary-action model-test-action" onClick={() => void initializeProvider()} disabled={providerStatus.initializing}><Activity size={16}/>{providerStatus.initializing ? 'Checking model…' : providerStatus.available ? 'Recheck on-device model' : 'Initialize / retry model'}<ChevronRight size={15}/></button></article><div className="ios-capability-list"><div className="mobile-settings-title">DEVICE CAPABILITIES</div><div className="mobile-setting"><span>Device identifier</span><strong>{providerStatus.capabilities?.deviceIdentifier || (providerStatus.capabilities?.nativeApp ? 'Unavailable' : 'Native iPhone required')}</strong></div><div className="mobile-setting"><span>iOS version</span><strong>{providerStatus.capabilities?.osVersion || 'Not reported'}</strong></div><div className="mobile-setting"><span>Installed memory</span><strong>{providerStatus.capabilities?.installedMemoryBytes ? `${Math.round(providerStatus.capabilities.installedMemoryBytes / 1024 ** 3)} GB` : 'Not reported'}</strong></div><div className="mobile-setting"><span>Free storage</span><strong>{providerStatus.capabilities?.availableStorageBytes ? `${(providerStatus.capabilities.availableStorageBytes / 1024 ** 3).toFixed(1)} GB` : 'Not reported'}</strong></div><div className="mobile-setting"><span>Metal device</span><strong>{providerStatus.capabilities?.metalDevice ?? 'Not reported'}</strong></div><div className="mobile-setting"><span>Foundation Models</span><strong className={providerStatus.available ? 'mobile-good' : ''}>{providerStatus.available ? 'Inference verified' : providerStatus.capabilities?.foundationReason || providerStatus.detail}</strong></div></div><div className="model-family-label"><span className="family-icon llama">∞</span><span><strong>llama.cpp · GGUF</strong><small>No native runtime or compatible downloaded model is bundled in this build.</small></span><ChevronRight size={15}/></div><div className="model-storage-line"><span>Model storage</span><strong>Apple model storage is managed by iOS; JARVIS has no verified downloadable model in this build.</strong></div><button className="mobile-secondary-action model-test-action" onClick={() => void testLocalModel()} disabled={providerStatus.initializing}><Activity size={16}/> Run real inference test <ChevronRight size={15}/></button>{modelTest && <p className="mobile-model-test-result">{modelTest}</p>}</div>
-        <div className="mobile-settings-group"><div className="mobile-settings-title">VOICE</div><button className={`mobile-toggle-row ${settings.speakReplies ? 'on' : ''}`} onClick={() => setSettings(old => ({ ...old, speakReplies: !old.speakReplies }))}><Volume2 size={18}/><span><strong>Speak replies</strong><small>Use native speech output after a response.</small></span><i/></button><label className="mobile-select-row"><span>Recognition language</span><select value={settings.language} onChange={event => setSettings(old => ({ ...old, language: event.target.value }))}><option value="en-US">English</option><option value="ru-RU">Русский</option><option value="hy-AM">Հայերեն</option></select></label></div>
+        <div className="mobile-settings-group"><div className="mobile-settings-title">VOICE</div><button className={`mobile-toggle-row ${settings.speakReplies ? 'on' : ''}`} onClick={() => setSettings(old => ({ ...old, speakReplies: !old.speakReplies }))}><Volume2 size={18}/><span><strong>Speak replies</strong><small>Use native speech output after a response.</small></span><i/></button><label className="mobile-select-row"><span>Recognition language</span><select value={settings.language} onChange={event => setSettings(old => ({ ...old, language: event.target.value }))}><option value="auto">Automatic · iPhone language</option><option value="en-US">English</option><option value="ru-RU">Русский</option><option value="hy-AM">Հայերեն</option></select></label><p className="mobile-info-note">Apple Speech uses the selected recognition locale. Automatic selects a supported locale from iPhone language preferences; it does not identify a language before transcription. Armenian availability and offline support depend on this iPhone.</p><div className="mobile-setting"><span>Apple Speech · Armenian</span><strong>{voiceCapabilities?.recognition.find(item => item.language === 'hy-AM')?.supported ? voiceCapabilities.recognition.find(item => item.language === 'hy-AM')?.available ? voiceCapabilities.recognition.find(item => item.language === 'hy-AM')?.onDevice ? 'Available · offline' : 'Online-only · not enabled by JARVIS' : 'Listed by iOS · currently unavailable' : voiceCapabilities ? 'Not listed on this iPhone' : 'Native iPhone required'}</strong></div><div className="mobile-setting"><span>Apple Speech · Russian</span><strong>{voiceCapabilities?.recognition.find(item => item.language === 'ru-RU')?.supported ? voiceCapabilities.recognition.find(item => item.language === 'ru-RU')?.available ? voiceCapabilities.recognition.find(item => item.language === 'ru-RU')?.onDevice ? 'Available · offline' : 'Online-only · not enabled by JARVIS' : 'Listed by iOS · currently unavailable' : voiceCapabilities ? 'Not listed on this iPhone' : 'Native iPhone required'}</strong></div><label className="mobile-select-row"><span>JARVIS voice · system voice</span><select value={settings.voiceIdentifier} onChange={event => setSettings(old => ({ ...old, voiceIdentifier: event.target.value }))}><option value="">Best available for reply language</option>{(voiceCapabilities?.voices || []).map(item => <option key={item.identifier} value={item.identifier}>{item.name} · {item.language} · {item.quality}</option>)}</select></label><label className="mobile-select-row"><span>Speaking speed · {settings.speechRate.toFixed(2)}</span><input type="range" min="0.38" max="0.58" step="0.01" value={settings.speechRate} onChange={event => setSettings(old => ({ ...old, speechRate: Number(event.target.value) }))}/></label><button className="mobile-secondary-action" onClick={() => void speak('Hello. This is a preview of the selected JARVIS voice.') }><Volume2 size={16}/> Preview selected voice <ChevronRight size={15}/></button>{voiceCapabilities?.voices.some(item => item.language.startsWith('hy')) ? <p className="mobile-info-note">This iPhone exposes an Armenian system voice. JARVIS selects a matching installed voice for Armenian text; voice quality varies by installed iOS voice.</p> : <p className="mobile-info-note">No Armenian system voice is currently exposed by iOS on this device. JARVIS cannot provide Armenian speech output through the current native voice engine.</p>}</div>
         <div className="mobile-settings-group appearance-group"><div className="mobile-settings-title">APPEARANCE · WALLPAPER</div><div className="theme-grid">{([['midnight','Deep Midnight'],['blue','Blue Future'],['violet','Violet Atmosphere'],['cyan','Cyan Glass'],['glass','Liquid Glass'],['minimal','Minimal Dark']] as [MobileTheme,string][]).map(([id,label])=><button key={id} className={`theme-choice theme-${id} ${settings.theme===id?'selected':''}`} onClick={() => setSettings(old => ({ ...old, theme: id }))}><span/><strong>{label}</strong></button>)}</div><p className="mobile-info-note">Theme selection is stored on this device. Reduced motion follows the system preference.</p></div>
         <div className="mobile-settings-group"><div className="mobile-settings-title">LOCAL DATA</div><div className="mobile-setting"><span>Conversations on device</span><strong>{conversations.length}</strong></div><div className="mobile-setting"><span>Windows or desktop dependency</span><strong className="mobile-good">None for local AI</strong></div><button className="mobile-danger-action" onClick={() => { if (window.confirm('Delete all JARVIS conversations stored on this iPhone?')) { setConversations([]); setConversation(newConversation('chat')) } }}><Trash2 size={16}/> Delete local conversations</button></div>
       </section>}
     </main>
-    {voiceLive && <VoiceConversation language={settings.language} provider={settings.provider} busy={busy} ask={(text, retry, onText) => send(text, retry, true, onText)} cancel={stop} activity={activity} speakable={cleanTextForSpeech} close={() => setVoiceLive(false)} />}
+    {voiceLive && <VoiceConversation language={settings.language} voiceIdentifier={settings.voiceIdentifier} speechRate={settings.speechRate} provider={settings.provider} busy={busy} ask={(text, retry, onText) => send(text, retry, true, onText)} cancel={stop} activity={activity} speakable={cleanTextForSpeech} close={() => setVoiceLive(false)} />}
     <nav className="mobile-nav" aria-label="Primary navigation">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'mobile-nav-item is-active' : 'mobile-nav-item'} onClick={() => id === 'conversation' ? openConversation() : setTab(id)}><Icon size={18}/><span>{label}</span></button>)}</nav>
     {showSetup && <div className="mobile-setup-backdrop"><section className="mobile-setup"><button className="mobile-setup-close" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }} aria-label="Close setup"><X size={19}/></button><span className="mobile-setup-core"><span/></span><div className="mobile-eyebrow">PRIVATE AI · ON THIS IPHONE</div><h2>Your JARVIS,<br/>independent.</h2><p>Choose Apple’s on-device provider for offline use, or connect OpenAI, Gemini, DeepSeek or Grok with your own API key. Cloud providers send prompts online and may charge your account. Ollama is optional and requires its server to be reachable; Apple on-device AI does not depend on a PC.</p><div className="mobile-setup-state"><span className={providerStatus.available ? 'ready' : ''}/><div><strong>{providerStatus.name}</strong><small>{providerStatus.detail}</small></div></div><button className="mobile-primary" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>{providerStatus.available ? 'Start using JARVIS' : 'Continue to provider setup'} <ChevronRight size={16}/></button><button className="mobile-setup-settings" onClick={() => { setTab('settings'); setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>Review provider options</button></section></div>}
   </div>

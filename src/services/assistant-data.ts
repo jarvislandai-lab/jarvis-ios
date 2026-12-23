@@ -1,0 +1,77 @@
+export type MemoryKind = 'preference' | 'fact' | 'instruction'
+export type MemoryItem = { id: string; kind: MemoryKind; text: string; createdAt: number; updatedAt: number }
+export type AssistantTask = { id: string; title: string; detail: string; category: string; priority: 'low' | 'normal' | 'high' | 'critical'; dueAt: string; completed: boolean; createdAt: number; subtasks: { id: string; text: string; done: boolean }[] }
+export type AssistantNote = { id: string; title: string; body: string; category: string; createdAt: number; updatedAt: number }
+export type WorkflowAction = 'list-open-tasks' | 'search-notes'
+export type Workflow = { id: string; name: string; description: string; trigger: 'manual' | 'daily' | 'weekly' | 'monthly' | 'once'; triggerAt: string; action: WorkflowAction; enabled: boolean; requiresApproval: boolean; createdAt: number; lastRunAt?: number; lastResult?: string }
+export type KnowledgeDocument = { id: string; name: string; mimeType: string; bytes: number; importedAt: number; status: 'indexed' | 'failed'; error?: string; chunks: { text: string; page?: number }[] }
+
+const KEYS = { memories: 'jarvis.assistant.memories.v1', tasks: 'jarvis.assistant.tasks.v1', notes: 'jarvis.assistant.notes.v1', workflows: 'jarvis.assistant.workflows.v1', documents: 'jarvis.assistant.documents.v1' } as const
+function read<T>(key: string): T[] { try { const value = localStorage.getItem(key); const parsed = value ? JSON.parse(value) : []; return Array.isArray(parsed) ? parsed as T[] : [] } catch { return [] } }
+function write<T>(key: string, values: T[]) { try { localStorage.setItem(key, JSON.stringify(values)); return true } catch { return false } }
+export const loadMemories = () => read<MemoryItem>(KEYS.memories)
+export const loadTasks = () => read<AssistantTask>(KEYS.tasks)
+export const loadNotes = () => read<AssistantNote>(KEYS.notes)
+export const loadWorkflows = () => read<Workflow>(KEYS.workflows)
+export const loadDocuments = () => read<KnowledgeDocument>(KEYS.documents)
+export const saveMemories = (v: MemoryItem[]) => write(KEYS.memories, v)
+export const saveTasks = (v: AssistantTask[]) => write(KEYS.tasks, v)
+export const saveNotes = (v: AssistantNote[]) => write(KEYS.notes, v)
+export const saveWorkflows = (v: Workflow[]) => write(KEYS.workflows, v)
+export const saveDocuments = (v: KnowledgeDocument[]) => write(KEYS.documents, v)
+export const newId = () => crypto.randomUUID()
+
+/** Explicitly saved memories only; messages are never automatically promoted. */
+export function relevantMemories(memories: MemoryItem[], query: string, limit = 5): MemoryItem[] {
+  const stem = (word: string) => {
+    if (/^compar(?:e|ed|ing|ison|isons)$/u.test(word)) return 'compare'
+    if (/^concise(?:ly)?$/u.test(word)) return 'concise'
+    return word.length > 5 ? word.replace(/(ingly|edly|ments|ment|ations|ation|ly|ing|ers|ies|es|s)$/u, '') : word
+  }
+  const terms = new Set((query.toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).map(stem))
+  return memories.map(item => {
+    const words = (item.text.toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).map(stem)
+    const overlap = words.reduce((score, word) => score + Number(terms.has(word)), 0)
+    return { item, score: overlap + (item.kind === 'instruction' ? 0.25 : 0) }
+  }).filter(row => row.score > 0).sort((a, b) => b.score - a.score || b.item.updatedAt - a.item.updatedAt).slice(0, limit).map(row => row.item)
+}
+
+export function parseReminder(text: string, now = new Date()): { title: string; dueAt: string } | undefined {
+  const match = text.trim().match(/^remind me (today|tomorrow|on \d{4}-\d{2}-\d{2})(?: at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?)? to (.+)$/i)
+  if (!match) return undefined
+  const day = match[1].toLowerCase()
+  const date = new Date(now)
+  if (day === 'tomorrow') date.setDate(date.getDate() + 1)
+  else if (day.startsWith('on ')) { const parsed = new Date(`${day.slice(3)}T00:00:00`); if (Number.isNaN(parsed.getTime())) return undefined; date.setFullYear(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()) }
+  let hour = Number(match[2] || 9), minute = Number(match[3] || 0)
+  if (match[4]?.toLowerCase() === 'pm' && hour < 12) hour += 12
+  if (match[4]?.toLowerCase() === 'am' && hour === 12) hour = 0
+  if (hour > 23 || minute > 59) return undefined
+  date.setHours(hour, minute, 0, 0)
+  return { title: match[5].trim(), dueAt: date.toISOString() }
+}
+
+export function searchKnowledge(documents: KnowledgeDocument[], query: string, limit = 6) {
+  const terms = (query.toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).filter(term => !['what', 'this', 'that', 'with', 'from', 'about', 'which', 'the', 'and', 'for', 'are', 'is', 'was', 'were', 'have', 'has', 'does', 'did', 'you', 'your'].includes(term))
+  if (!terms.length) return []
+  return documents.filter(doc => doc.status === 'indexed').flatMap(doc => doc.chunks.map((chunk, index) => {
+    const normalized = chunk.text.toLocaleLowerCase()
+    const score = terms.reduce((n, term) => n + (normalized.includes(term) ? 1 : 0), 0)
+    return { documentId: doc.id, documentName: doc.name, chunkIndex: index, page: chunk.page, text: chunk.text, score }
+  })).filter(hit => hit.score > 0).sort((a, b) => b.score - a.score).slice(0, limit)
+}
+
+export function executeLocalWorkflow(workflow: Workflow, tasks: AssistantTask[], notes: AssistantNote[]) {
+  if (!workflow.enabled) throw new Error('This workflow is disabled.')
+  if (workflow.requiresApproval) throw new Error('Approval is required before running this workflow.')
+  if (workflow.action === 'list-open-tasks') return tasks.filter(task => !task.completed).map(task => `${task.priority.toUpperCase()}: ${task.title}${task.dueAt ? ` · due ${new Date(task.dueAt).toLocaleString()}` : ''}`).join('\n') || 'There are no open tasks.'
+  return notes.map(note => `${note.title}: ${note.body}`).join('\n') || 'There are no notes to search.'
+}
+
+export function splitDocumentText(text: string, page?: number) {
+  const cleaned = text.replace(/\r/g, '').trim()
+  if (!cleaned) return []
+  const chunks: { text: string; page?: number }[] = []
+  for (let start = 0; start < cleaned.length; start += 1500) chunks.push({ text: cleaned.slice(start, start + 1500), page })
+  return chunks
+}

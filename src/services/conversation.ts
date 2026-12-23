@@ -19,6 +19,8 @@ export function cleanTextForSpeech(text: string): string {
     .replace(/[*_~>#]/g, '').replace(/\s+/g, ' ').trim()
 }
 
+export const LANGUAGE_DIRECTIVE = 'Language: detect the language used in the latest user message and answer in that language by default (Armenian, Russian, or English). Follow a natural language switch mid-conversation, preserve prior context, and handle mixed-language wording naturally. Do not translate the user’s request unless asked.'
+
 export type VoiceUiState = 'off' | 'listening' | 'speaking' | 'paused'
 export function transitionVoiceState(state: VoiceUiState, event: 'listen' | 'partial' | 'final' | 'speak' | 'pause' | 'resume' | 'stop' | 'error'): VoiceUiState {
   if (event === 'listen') return state === 'listening' ? 'off' : 'listening'

@@ -20,4 +20,4 @@ if (missing.length || !css.includes('mobile-shell') || !css.includes('phone-cont
   if (windowsApi) console.error('Windows-only endpoints or Tauri code found in the iOS bundle.')
   process.exit(1)
 }
-console.log('[JARVIS iOS] Verified five-tab application, dedicated iOS assets, and absence of Windows bundles/endpoints.')
+console.log('[JARVIS iOS] Verified six-tab application, dedicated iOS assets, and absence of Windows bundles/endpoints.')

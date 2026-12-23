@@ -159,26 +159,14 @@ Both dependencies are loaded dynamically from the document-import path so ordina
 
 Four tests cover explicitly saved memory persistence/retrieval, reminder date/time parsing, document search source/page references, chunk sizing, and read-only workflow output/approval checks. They use local test data and do not imply native permissions, scheduled notifications, semantic search, or physical-device validation.
 
-## Experimental local owner-authentication foundation
+## Owner face authentication — removed
 
-| Area | Implemented | Not implemented / limitation |
-|---|---|---|
-| Native launch gate | SwiftUI creates `CapacitorView` only when native state is `authenticated`. Locked, in-progress, and error states show a native screen. Backgrounding locks and removes the WebView from the SwiftUI hierarchy. | No identity model or liveness/PAD model is installed. The service cannot produce verified evidence, so the WebView remains unavailable. This deliberately fail-closed build cannot currently be used past the lock screen. |
-| Camera and Vision | Native AVFoundation front-camera permission/session/capture; Vision face landmarks; one-face, in-frame, size, pose, and sampled luminance checks. Camera work is throttled and late frames are discarded. | These are framing/quality checks only. They do not identify a person, prove liveness, or resist print, display, or replay attacks. Physical iPhone behavior is not tested. |
-| Enrollment | Native live-camera quality-check flow. A still photo is never accepted as enrollment. Captured frames are not written; absent verified models cause the flow to end in error. | No owner template is created. Identity matching, PAD, and protected re-enrollment are not implemented. |
-| Keychain preparation | Added AES-GCM sealing and Keychain helpers using `WhenUnlockedThisDeviceOnly`, with a separate Keychain-held 256-bit key and deletion helper. | The vault is not used by enrollment/authentication. No biometric data was written. Keychain protection does not encrypt all app storage. |
-| React boundary | No Capacitor auth plugin or React authentication setter exists. SwiftUI owns the WebView mount condition; URL/activity routing is ignored while locked. | Native gate behavior has not been runtime-tested on iOS. |
-| Native tests | Added an XCTest target with six native state/gate tests. Four Node source-contract checks cover the WebView gate, fail-closed model state, absence of a React bypass, and native camera/Keychain wiring. | XCTest did not run because this Windows host lacks Xcode and `swiftc`. Node source checks do not compile Swift or prove native runtime behavior. |
-| Models and licenses | No model files or external biometric dependencies were added. | Recognition/PAD models, verified weight provenance and licenses, checksums, calibrated thresholds, attack testing, and real-device security measurements are missing. The feature remains experimental. |
+The experimental native camera, Vision framing, Keychain template helper, SwiftUI launch gate, and related XCTest/source-contract tests were removed at the user's request. JARVIS now opens the Capacitor app normally and does not request camera permission for face authentication. No owner biometric template or HEIC reference photo was stored or uploaded. No owner-only face authentication is present or claimed.
 
-### Owner-authentication validation
+## Integrations screen update
 
-- `npm test` — 32 tests passed, 0 failed after adding four source-contract tests. This is Node validation only.
-- `npm run typecheck` — passed.
-- `npm run build:ios` — passed; web bundle generated. Vite reported its existing large-chunk advisory.
-- `npx cap sync ios` — passed.
-- `git diff --check` — passed with no whitespace errors.
-- Native Xcode compilation and XCTest execution — unavailable on this Windows host; no native compile success is claimed.
-- Owner, impostor, print, phone-display, replay-video, lighting, occlusion, camera-denial, background/reopen, storage-failure, and repeated-attempt tests — **NOT VERIFIED** on a physical iPhone.
+Added a sixth bottom-navigation destination for Integrations. The green AgentOS-style screen has an animated connection map, searchable provider/workspace cards, Overview/Workspace/AI/Pipeline/Activity filters, and actions into the existing Model Manager, Knowledge Center, and Phone Control screens. Provider status is derived from native Foundation Models status, Ollama configuration/test state, and cloud-key/test state. Calendar is explicitly labeled unavailable because EventKit is not implemented. Counts do not include decorative or hypothetical connectors.
 
-The supplied HEIC photos were not copied into the repository or app bundle, converted into templates, uploaded, or used as enrollment data. A future model-backed implementation must perform live enrollment on the iPhone.
+- Browser viewport review: 390×844 and 430×932 iPhone-sized layouts; checked navigation, AI filter and provider Manage routing.
+- The integration animation is visual presentation only; it does not imply live traffic. Connection badges reflect actual state checks.
+- `npm test`, `npm run typecheck`, and `npm run build:ios` pass after this update. Native Xcode compilation and physical iPhone rendering remain unverified.

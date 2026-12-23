@@ -1,0 +1,30 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('Integrations is a separate sixth tab and opens its dedicated screen', async () => {
+  const app = await read('src/IOSApp.tsx')
+  assert.match(app, /id: 'integrations'.*label: 'Integrations'/)
+  assert.match(app, /tab === 'integrations'.*<IntegrationsScreen/s)
+  assert.match(await read('src/ios-app.css'), /grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/)
+})
+
+test('provider badges use real checks and workspace limitations are explicit', async () => {
+  const screen = await read('src/screens/IntegrationsScreen.tsx')
+  assert.match(screen, /props\.providerStatus\.available/)
+  assert.match(screen, /props\.cloudVerified === item\.id/)
+  assert.match(screen, /props\.ollamaVerified/)
+  assert.match(screen, /EventKit calendar integration is not implemented/)
+})
+
+test('integration actions route to existing provider and workspace screens', async () => {
+  const screen = await read('src/screens/IntegrationsScreen.tsx')
+  const app = await read('src/IOSApp.tsx')
+  assert.match(screen, /props\.onModels\(\)/)
+  assert.match(screen, /props\.onKnowledge\(\)/)
+  assert.match(screen, /props\.onPhone\(\)/)
+  assert.match(app, /onModels=\{\(\) => setTab\('settings'\)\}/)
+  assert.match(app, /onPhone=\{\(\) => setTab\('phone'\)\}/)
+})

@@ -22,8 +22,6 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSContactsUsageDescription</key>
 	<string>JARVIS looks up the person you ask it to email, message or call.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>JARVIS uses the front camera for a local experimental owner-enrollment framing check. Camera frames are not saved or uploaded.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>JARVIS reads text in your screenshots and new photos when you ask.</string>
 	<key>NSMicrophoneUsageDescription</key>
