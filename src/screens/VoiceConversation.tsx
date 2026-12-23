@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { registerPlugin } from '@capacitor/core'
 import { createVad, endpointDelay, ENDPOINTS, isBargeIn, nextPhase, retryDelay, takeSentences, type Pace, type Phase, type VoiceEvent } from '../services/voice'
+import { VoiceOrb, type OrbSignal } from './VoiceOrb'
 
 const Voice = registerPlugin<any>('JarvisVoice')
-type Props = { language: string; provider: string; busy: boolean; ask: (text: string, retry: boolean, onText: (text: string) => void) => Promise<string | undefined>; cancel: () => void; speakable: (text: string) => string; close: () => void }
+type Props = { language: string; provider: string; busy: boolean; ask: (text: string, retry: boolean, onText: (text: string) => void) => Promise<string | undefined>; cancel: () => void; activity: string; speakable: (text: string) => string; close: () => void }
 export function VoiceConversation(props: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [heard, setHeard] = useState(''), [reply, setReply] = useState(''), [problem, setProblem] = useState('')
-  const orb = useRef<HTMLButtonElement>(null)
+  const signal = useRef<OrbSignal>({ level: 0, pulse: 0 })
+  const [rate, setRate] = useState(() => Number(localStorage.getItem('jarvis.voice.rate')) || 0.5)
+  const rateRef = useRef(rate); rateRef.current = rate
   const latest = useRef(props); latest.current = props
   const [pace, setPace] = useState<Pace>(() => (localStorage.getItem('jarvis.voice.pace') as Pace) in ENDPOINTS ? localStorage.getItem('jarvis.voice.pace') as Pace : 'normal')
   const paceRef = useRef(pace); paceRef.current = pace
@@ -32,7 +35,7 @@ export function VoiceConversation(props: Props) {
   const say = (text: string) => {
     const clean = latest.current.speakable(text); if (!clean) return
     s.current.reply += ` ${clean}`; s.current.pending++; go('chunk')
-    void Voice.speak({ text: clean, language: latest.current.language, queue: true }).catch(fail)
+    void Voice.speak({ text: clean, language: latest.current.language, queue: true, rate: rateRef.current }).catch(fail)
   }
   const answer = async (text: string) => {
     const state = s.current, turn = ++state.turn
@@ -80,9 +83,9 @@ export function VoiceConversation(props: Props) {
       }),
       Voice.addListener('level', ({ value }: { value: number }) => {
         Object.assign(state, vad(value, Date.now()))
-        orb.current?.style.setProperty('--level', String(value))
+        signal.current.level = value
       }),
-      Voice.addListener('word', () => orb.current?.animate([{ scale: '1.12' }, { scale: '1' }], 220)),
+      Voice.addListener('word', () => { signal.current.pulse = 0.55 }),
       Voice.addListener('utteranceDone', () => {
         if (state.pending) state.pending--
         if (!state.pending) state.skip = state.words
@@ -118,11 +121,12 @@ export function VoiceConversation(props: Props) {
   const replay = async () => { const last = reply; await silence(); go('ready'); await listen(); s.current.reply = ''; say(last) }
 
   return <div className="voice-screen" role="dialog" aria-label="Voice conversation">
-    <p className="voice-phase" aria-live="polite">{phase}</p>
-    <button ref={orb} className={`voice-orb ${phase}`} aria-label="Interrupt and speak" onClick={() => { if (phase === 'speaking' || phase === 'thinking') void interrupt().then(listen) }}><span className="chat-empty-orb" /></button>
+    <p className="voice-phase" aria-live="polite">{phase === 'thinking' && props.activity ? props.activity : phase}</p>
+    <button className="voice-orb" aria-label="Interrupt and speak" onClick={() => { if (phase === 'speaking' || phase === 'thinking') void interrupt().then(listen) }}><VoiceOrb phase={phase} signal={signal} size={Math.min(300, Math.round(window.innerWidth * 0.78), Math.round(window.innerHeight * 0.36))} /></button>
     <div className="voice-captions">{heard && <p><b>You</b> {heard}</p>}{reply && <p><b>JARVIS</b> {reply}</p>}{problem && <p role="alert">{problem}</p>}</div>
     <small>Speech is recognised on this iPhone. {props.provider === 'foundation' ? 'Replies are generated on this iPhone.' : 'The text is sent to your selected AI provider.'}</small>
     <label>Pause before replying <select value={pace} onChange={event => { setPace(event.target.value as Pace); localStorage.setItem('jarvis.voice.pace', event.target.value) }}><option value="fast">Short</option><option value="normal">Medium</option><option value="patient">Long</option></select></label>
+    <label>Speaking speed <select value={rate} onChange={event => { setRate(Number(event.target.value)); localStorage.setItem('jarvis.voice.rate', event.target.value) }}><option value={0.45}>Relaxed</option><option value={0.5}>Natural</option><option value={0.55}>Brisk</option></select></label>
     <div className="voice-controls">
       {phase === 'paused' ? <button onClick={() => void resume()}>Resume</button> : <button onClick={() => void mute()}>{phase === 'muted' ? 'Unmute' : 'Mute'}</button>}
       <button disabled={!reply || phase === 'thinking'} onClick={() => void replay()}>Replay</button>

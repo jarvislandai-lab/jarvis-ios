@@ -20,6 +20,10 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSContactsUsageDescription</key>
+	<string>JARVIS looks up the person you ask it to email, message or call.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>JARVIS reads text in your screenshots and new photos when you ask.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>JARVIS uses the microphone only when you start voice input.</string>
 	<key>NSLocalNetworkUsageDescription</key>

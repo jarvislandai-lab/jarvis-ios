@@ -73,10 +73,30 @@
 .voice-start{flex:0 0 auto;min-height:44px;margin-bottom:6px;border:1px solid rgba(150,180,255,.4);border-radius:22px;color:#fff;background:linear-gradient(120deg,rgba(72,91,200,.6),rgba(126,72,190,.6))}
 .voice-screen{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;gap:14px;padding:calc(env(safe-area-inset-top) + 24px) 20px calc(env(safe-area-inset-bottom) + 18px);background:radial-gradient(circle at 50% 30%,#24185c,#060817 65%);text-align:center}
 .voice-phase{text-transform:capitalize;font-size:18px;margin:0}
-.voice-orb{border:0;background:none;padding:35px;scale:calc(1 + var(--level,0) * .25);transition:scale .1s}
-.voice-orb .chat-empty-orb{display:block;width:170px;height:170px;margin:0}
-.voice-orb:not(.listening){--level:0!important}
+.voice-orb{border:0;background:none;padding:0;flex:0 0 auto;border-radius:50%}
+.voice-blob{display:block;margin:0 auto;pointer-events:none}
 .voice-captions{flex:1;min-height:0;width:100%;overflow-y:auto;font-size:15px;line-height:1.5}
 .voice-screen small{color:#a5a4c4}
 .voice-controls{display:flex;gap:10px}
 .voice-controls button{min-width:92px;min-height:48px;border:1px solid rgba(190,200,255,.3);border-radius:24px;color:#fff;background:rgba(110,120,200,.22)}
+
+/* Home: black sky fading into blue light, matching the reference design. */
+.mobile-shell.is-home{background:linear-gradient(180deg,#000 0%,#01030d 42%,#061a4a 70%,#1553b0 88%,#8fc2ff 108%)}
+.mobile-shell.is-home .mobile-content{display:flex;padding:0 18px 14px}
+.home{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#fff;min-height:0}
+.home-hello{margin:14px 0 6px;font-size:18px;color:#9ba3b8}
+.home h1{margin:0;font-size:clamp(30px,8.4vw,38px);line-height:1.18;font-weight:600;letter-spacing:-.01em}
+.home-ask{display:flex;align-items:center;gap:8px;width:100%;margin-top:auto;padding:8px 10px 8px 24px;border:1px solid rgba(190,220,255,.45);border-radius:40px;background:linear-gradient(180deg,rgba(130,180,255,.16),rgba(190,220,255,.34));box-shadow:inset 0 1px 12px rgba(220,238,255,.25),0 8px 30px rgba(0,20,70,.35);backdrop-filter:blur(18px)}
+.home-ask input{flex:1;min-width:0;height:52px;border:0;outline:0;background:none;color:#fff;font-size:18px}
+.home-ask input::placeholder{color:#cfe0ff}
+.home-ask:focus-within{border-color:#fff}
+.home-ask button{width:52px;height:52px;border:0;border-radius:50%;display:grid;place-items:center;background:none;color:#fff}
+.mobile-shell.is-home .mobile-nav{background:transparent;border:0;backdrop-filter:none}
+.mobile-shell.is-home .mobile-nav-item{color:#0a2350;font-size:11px}
+.mobile-shell.is-home .mobile-nav-item.is-active{color:#000;background:rgba(255,255,255,.35)}
+.mobile-shell.is-home .mobile-nav-item.is-active svg{color:#000;filter:none}
+.mobile-nav-item{font-size:10px}
+.thinking-row{display:flex;align-items:center;gap:6px;color:#a9c8ff;font-size:14px}
+.action-list{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.action-list button{display:flex;flex-direction:column;gap:3px;text-align:left;padding:13px 15px;border:1px solid rgba(150,190,255,.25);border-radius:16px;background:rgba(60,100,200,.14);color:#fff}
+.action-list small{color:#a9b4d6}

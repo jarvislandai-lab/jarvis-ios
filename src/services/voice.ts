@@ -24,7 +24,7 @@ export function createVad() {
     return { lastVoice: last, sustained }
   }
 }
-export const endpointDelay = (text: string, pace: Pace) => ENDPOINTS[pace] + (/\b(and|but|or|so|because|the|a|to|um|uh)$/i.test(text.trim()) ? 900 : 0)
+export const endpointDelay = (text: string, pace: Pace) => ENDPOINTS[pace] + (/\b(and|but|or|so|because|the|a|to|um|uh)$/i.test(text.trim().replace(/[.,!?…]+$/, '')) ? 900 : 0)
 const split = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
 export function isBargeIn(heard: string, reply: string, sustainedAgo: number) {
   const words = split(heard), own = new Set(split(reply))

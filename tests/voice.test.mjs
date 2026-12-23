@@ -24,6 +24,7 @@ test('VAD needs sustained sound above the noise floor', () => {
 })
 test('endpoint, sentence chunks and retries', () => {
   assert.ok(endpointDelay('I want to go and', 'fast') > endpointDelay('I want to go', 'fast'))
+  assert.equal(endpointDelay('I want to go and.', 'fast'), endpointDelay('I want to go and', 'fast'))
   assert.deepEqual(takeSentences('One. Two', 0), { chunk: 'One.', next: 4 })
   assert.equal(takeSentences('One. Two', 4, true).chunk, 'Two')
   assert.equal(takeSentences('It costs 3.5', 0).chunk, '')

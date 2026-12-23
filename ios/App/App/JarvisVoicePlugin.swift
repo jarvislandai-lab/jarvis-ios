@@ -1,6 +1,10 @@
 import AVFoundation
 import Capacitor
+import Contacts
+import Photos
 import Speech
+import UIKit
+import Vision
 
 @objc(JarvisVoicePlugin)
 public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDelegate {
@@ -12,7 +16,10 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
         CAPPluginMethod(name: "speak", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pauseSpeaking", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resumeSpeaking", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "stopSpeaking", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "stopSpeaking", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openURL", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "findContact", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readImages", returnType: CAPPluginReturnPromise)
     ]
 
     private let engine = AVAudioEngine()
@@ -70,6 +77,9 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
                         let request = SFSpeechAudioBufferRecognitionRequest()
                         request.shouldReportPartialResults = true
                         request.requiresOnDeviceRecognition = true
+                        request.taskHint = .dictation
+                        request.contextualStrings = ["JARVIS"]
+                        if #available(iOS 16.0, *) { request.addsPunctuation = true }
                         self.recognitionRequest = request
                         let input = self.engine.inputNode
                         try input.setVoiceProcessingEnabled(self.live)
@@ -109,11 +119,22 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
         DispatchQueue.main.async {
             if !(call.getBool("queue") ?? false) { self.synthesizer.stopSpeaking(at: .immediate) }
             let utterance = AVSpeechUtterance(string: text)
-            utterance.voice = AVSpeechSynthesisVoice(language: language)
+            utterance.voice = self.bestVoice(language)
+            let rate = call.getFloat("rate") ?? AVSpeechUtteranceDefaultSpeechRate
+            utterance.rate = min(max(rate, 0.4), 0.6)
+            utterance.postUtteranceDelay = 0.12
             self.synthesizer.speak(utterance)
             self.notifyListeners("speechState", data: ["state": "speaking"])
             call.resolve(["state": "speaking", "language": language])
         }
+    }
+
+    /// Premium or enhanced voice if the user has downloaded one; otherwise the system default.
+    private func bestVoice(_ language: String) -> AVSpeechSynthesisVoice? {
+        let better = AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language == language && $0.quality.rawValue > AVSpeechSynthesisVoiceQuality.default.rawValue }
+            .max { $0.quality.rawValue < $1.quality.rawValue }
+        return better ?? AVSpeechSynthesisVoice(language: language)
     }
 
     @objc func pauseSpeaking(_ call: CAPPluginCall) {
@@ -158,5 +179,87 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
         recognitionRequest = nil
         recognitionTask = nil
         if !live { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    }
+}
+
+// Phone actions: open links, look up contacts and read text in images, all on this iPhone.
+extension JarvisVoicePlugin {
+    @objc func openURL(_ call: CAPPluginCall) {
+        guard let value = call.getString("url"), let url = URL(string: value) else {
+            call.reject("Invalid link.")
+            return
+        }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:]) { opened in call.resolve(["opened": opened]) }
+        }
+    }
+
+    @objc func findContact(_ call: CAPPluginCall) {
+        let name = call.getString("name") ?? ""
+        let store = CNContactStore()
+        store.requestAccess(for: .contacts) { granted, _ in
+            guard granted else {
+                call.reject("Contacts access is off. Turn it on in iPhone Settings > JARVIS.")
+                return
+            }
+            let keys: [CNKeyDescriptor] = [
+                CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+                CNContactEmailAddressesKey as CNKeyDescriptor,
+                CNContactPhoneNumbersKey as CNKeyDescriptor
+            ]
+            do {
+                let found = try store.unifiedContacts(matching: CNContact.predicateForContacts(matchingName: name), keysToFetch: keys)
+                let contacts: [[String: Any]] = found.prefix(5).map { contact in
+                    [
+                        "name": CNContactFormatter.string(from: contact, style: .fullName) ?? name,
+                        "emails": contact.emailAddresses.map { $0.value as String },
+                        "phones": contact.phoneNumbers.map { $0.value.stringValue }
+                    ]
+                }
+                call.resolve(["contacts": contacts])
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    @objc func readImages(_ call: CAPPluginCall) {
+        let screenshotsOnly = call.getBool("screenshotsOnly") ?? false
+        let since = call.getDouble("since") ?? 0
+        let limit = call.getInt("limit") ?? 1
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+            guard status == .authorized || status == .limited else {
+                call.reject("Photo access is off. Turn it on in iPhone Settings > JARVIS.")
+                return
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let options = PHFetchOptions()
+                options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+                options.fetchLimit = limit
+                var filters = [NSPredicate(format: "creationDate > %@", Date(timeIntervalSince1970: since) as NSDate)]
+                if screenshotsOnly {
+                    filters.append(NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoScreenshot.rawValue))
+                }
+                options.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: filters)
+                let assets = PHAsset.fetchAssets(with: .image, options: options)
+                let request = PHImageRequestOptions()
+                request.isSynchronous = true
+                request.isNetworkAccessAllowed = true
+                var images: [[String: Any]] = []
+                assets.enumerateObjects { asset, _, _ in
+                    var text = ""
+                    PHImageManager.default().requestImageDataAndOrientation(for: asset, options: request) { data, _, orientation, _ in
+                        guard let data = data else { return }
+                        let recognize = VNRecognizeTextRequest()
+                        recognize.recognitionLevel = .accurate
+                        recognize.automaticallyDetectsLanguage = true
+                        try? VNImageRequestHandler(data: data, orientation: orientation, options: [:]).perform([recognize])
+                        text = (recognize.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                    }
+                    images.append(["created": asset.creationDate?.timeIntervalSince1970 ?? 0, "text": text])
+                }
+                call.resolve(["images": images])
+            }
+        }
     }
 }
