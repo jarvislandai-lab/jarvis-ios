@@ -1,0 +1,37 @@
+﻿workflows:
+  jarvis-ios:
+    name: JARVIS iOS Build
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+
+    environment:
+      node: 22
+      xcode: latest
+      ios_signing:
+        distribution_type: development
+        bundle_identifier: com.jarvisdots.mobile
+
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+
+      - name: Typecheck and build web application
+        script: npm run build:ios
+
+      - name: Synchronize Capacitor iOS project
+        script: npx cap sync ios
+
+      - name: Apply iOS signing profiles
+        script: xcode-project use-profiles
+
+      - name: Build signed IPA
+        script: |
+          xcode-project build-ipa \
+            --project ios/App/App.xcodeproj \
+            --scheme App
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - ios/App/build/**/*.dSYM
+
