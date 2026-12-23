@@ -1,37 +1,69 @@
 ﻿workflows:
-  jarvis-ios:
-    name: JARVIS iOS Build
+  jarvis-ios-unsigned:
+    name: JARVIS iOS - Unsigned IPA for Sideloadly
     max_build_duration: 60
     instance_type: mac_mini_m2
 
     environment:
       node: 22
       xcode: latest
-      ios_signing:
-        distribution_type: development
-        bundle_identifier: com.jarvisdots.mobile
 
     scripts:
-      - name: Install dependencies
+      - name: Install Node dependencies
         script: npm ci
 
-      - name: Typecheck and build web application
+      - name: Typecheck and build React application
         script: npm run build:ios
 
-      - name: Synchronize Capacitor iOS project
+      - name: Synchronize Capacitor
         script: npx cap sync ios
 
-      - name: Apply iOS signing profiles
-        script: xcode-project use-profiles
-
-      - name: Build signed IPA
+      - name: Build unsigned iPhone application
         script: |
-          xcode-project build-ipa \
-            --project ios/App/App.xcodeproj \
-            --scheme App
+          set -euo pipefail
+
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+
+          APP_PATH="$CM_BUILD_DIR/build/ios/Build/Products/Release-iphoneos/App.app"
+
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: App.app was not generated."
+            find "$CM_BUILD_DIR/build/ios" -name "*.app" -maxdepth 8
+            exit 1
+          fi
+
+          mkdir -p "$CM_BUILD_DIR/artifacts"
+          STAGING="$CM_BUILD_DIR/build/ios/ipa-staging"
+
+          rm -rf "$STAGING"
+          mkdir -p "$STAGING/Payload"
+
+          ditto "$APP_PATH" "$STAGING/Payload/App.app"
+
+          rm -rf "$STAGING/Payload/App.app/_CodeSignature"
+          rm -f "$STAGING/Payload/App.app/embedded.mobileprovision"
+
+          cd "$STAGING"
+          zip -qry "$CM_BUILD_DIR/artifacts/JARVIS-unsigned.ipa" Payload
+
+          echo "Unsigned IPA created:"
+          ls -lh "$CM_BUILD_DIR/artifacts/JARVIS-unsigned.ipa"
 
     artifacts:
-      - build/ios/ipa/*.ipa
+      - artifacts/*.ipa
       - /tmp/xcodebuild_logs/*.log
-      - ios/App/build/**/*.dSYM
-
+      - build/ios/Build/Products/**/*.dSYM
