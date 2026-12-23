@@ -8,6 +8,7 @@ import { buildConversationContext, cleanTextForSpeech, conversationRouteFor, tra
 import { recommendModels } from './services/model-manager'
 import { runSkydive, type SkydiveStep } from './services/skydive'
 import { PhoneControlScreen } from './screens/PhoneControlScreen'
+import { VoiceConversation } from './screens/VoiceConversation'
 import './ios-app.css'
 
 type Tab = 'dots' | 'dot-chat' | 'skydive' | 'conversation' | 'phone' | 'settings'
@@ -109,7 +110,7 @@ export function IOSApp() {
   }
   const newChat = (dot: Conversation['dot'] = tab === 'dot-chat' ? selectedDot : 'chat') => { if (busy) stop(); setConversation(newConversation(dot)); setShowConversationHistory(false); setError('') }
 
-  const send = async (text = draft, regenerate = false) => {
+  const send = async (text = draft, regenerate = false, live = false, onLive?: (text: string) => void) => {
     const prompt = text.trim()
     if (!prompt || busy) return
     setError('')
@@ -123,6 +124,11 @@ export function IOSApp() {
     let streamed = ''
     const placeholder = makeMessage('assistant', '', isSpecialist ? selectedDot : undefined)
     persistConversation({ ...current, messages: [...current.messages, placeholder] })
+    controller.signal.addEventListener('abort', () => {
+      const settle = (item: Conversation) => ({ ...item, messages: item.messages.flatMap(message => message.id !== placeholder.id ? [message] : streamed ? [{ ...message, text: streamed }] : []) })
+      setConversation(settle)
+      setConversations(old => old.map(settle))
+    })
     try {
       const history = buildConversationContext(current.messages, isSpecialist ? activeDot.name : 'JARVIS')
       const answer = await provider.generate({
@@ -132,17 +138,20 @@ export function IOSApp() {
         prompt: `${history}\n\nRespond to the latest user message.`,
         signal: controller.signal,
         onText: value => {
-          streamed = value
+          if (abortRef.current !== controller || controller.signal.aborted) return
+          streamed = value; onLive?.(value)
           setConversation(latest => ({ ...latest, messages: latest.messages.map(message => message.id === placeholder.id ? { ...message, text: value } : message) }))
         },
       })
+      if (abortRef.current !== controller || controller.signal.aborted) return
       const final = answer || streamed
       persistConversation({ ...current, messages: [...current.messages, { ...placeholder, text: final }], updatedAt: Date.now() })
-      if (settings.speakReplies) await speak(cleanTextForSpeech(final))
+      if (!live && settings.speakReplies) await speak(cleanTextForSpeech(final))
+      return final
     } catch (cause) {
       if (!controller.signal.aborted && !(cause instanceof DOMException && cause.name === 'AbortError')) setError(String(cause))
-      persistConversation({ ...current, messages: current.messages, updatedAt: Date.now() })
-    } finally { setBusy(false); abortRef.current = null }
+      if (!controller.signal.aborted && abortRef.current === controller) persistConversation({ ...current, messages: current.messages, updatedAt: Date.now() })
+    } finally { if (abortRef.current === controller) { setBusy(false); abortRef.current = null } }
   }
 
   const stop = () => { abortRef.current?.abort(); void provider.cancel(conversation.id); setBusy(false) }
@@ -272,6 +281,8 @@ export function IOSApp() {
     } catch (cause) { setOllamaNotice(`Could not connect to Ollama: ${String(cause)}`) }
   }
 
+  const [voiceLive, setVoiceLive] = useState(false)
+
   const nav = [
     { id: 'dots' as const, label: 'Dots', icon: Bot },
     { id: 'skydive' as const, label: 'Skydive', icon: Radio },
@@ -282,7 +293,7 @@ export function IOSApp() {
 
   return <div className="mobile-shell" data-theme={settings.theme}>
     <header className="mobile-header"><div className="mobile-brand"><span className="mobile-mark"><span/></span><div><strong>JARVIS</strong><small>PERSONAL INTELLIGENCE</small></div></div><span className={`mobile-provider-dot ${activeProviderReady ? 'ready' : ''}`} title={activeProviderDetail}/></header>
-    <main className="mobile-content">
+    <main key={tab} className={`mobile-content ${tab === 'conversation' || tab === 'dot-chat' ? 'is-chat' : ''}`}>
       {tab === 'dots' && <section className="mobile-page dots-home">
         <div className="dots-status-line"><span className="mobile-eyebrow">JARVIS INTELLIGENCE</span><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span></div>
         <div className="hero-orb-stage" aria-label="JARVIS identity visualization"><div className="hero-orb"><i className="orb-arc arc-a"/><i className="orb-arc arc-b"/><i className="orb-arc arc-c"/><i className="orb-core"/><i className="orb-flare flare-a"/><i className="orb-flare flare-b"/></div><span className="orb-caption">{settings.provider === 'ollama' ? 'OLLAMA SERVER ROUTE · ' : cloudProvider ? 'CLOUD ROUTE · ' : 'ON-DEVICE ROUTE · '}{activeProviderReady ? 'VERIFIED' : 'STANDBY'}</span></div>
@@ -299,7 +310,7 @@ export function IOSApp() {
         <div className="mobile-chat-head">{tab === 'dot-chat' ? <button className="mobile-back-button" onClick={() => setTab('dots')} aria-label="Back to Dots"><ChevronRight size={18}/></button> : <span className="conversation-brand-orb"><i/></span>}<div className="mobile-chat-title"><span className="mobile-dot-orb" style={{ '--dot-color': tab === 'dot-chat' ? activeDot.color : '#8bbdff' } as React.CSSProperties}>{tab === 'dot-chat' ? activeDot.icon : <Sparkles size={15}/>}</span><div><h1>{tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</h1><span>{tab === 'dot-chat' ? activeDot.role : 'Personal Intelligence · General Assistant'}</span></div></div><button className="mobile-icon-button" onClick={() => setShowConversationHistory(old => !old)} aria-label="Conversation history"><Clock3 size={17}/></button><button className="mobile-icon-button" onClick={() => newChat()} aria-label="New conversation"><Plus size={19}/></button></div>
         <div className="chat-model-strip"><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span><span>{activeProviderName}{(cloudProvider || settings.provider === 'ollama') && settings.selectedModel ? ` · ${settings.selectedModel}` : ''}</span></div>
         {showConversationHistory && <div className="conversation-history-panel"><div><strong>CONVERSATIONS</strong><button onClick={() => setShowConversationHistory(false)} aria-label="Close history"><X size={16}/></button></div>{conversations.filter(item => tab === 'conversation' ? item.dot === 'chat' : item.dot === selectedDot).slice(0, 12).map(item => <button key={item.id} onClick={() => openConversationItem(item)}><span>{item.title}</span><small>{item.messages.length} messages</small></button>)}<button className="history-new-button" onClick={() => newChat()}>＋ New conversation</button></div>}
-        <div className="mobile-messages">{conversation.messages.length === 0 && <div className="mobile-chat-empty"><span className="chat-empty-orb"><i/></span><span className="chat-greeting">JARVIS · PERSONAL INTELLIGENCE</span><strong>{tab === 'dot-chat' ? `Ask ${activeDot.name}` : 'How can I help you today?'}</strong><p>{tab === 'dot-chat' ? `${activeDot.role} · Powered by your selected model.` : 'Ask anything. Your conversation is saved on this iPhone.'}</p></div>}
+        <button className="voice-start" disabled={busy} onClick={() => { void stopSpeaking(); setVoiceLive(true) }}>Start voice conversation</button><div className="mobile-messages">{conversation.messages.length === 0 && <div className="mobile-chat-empty"><span className="chat-empty-orb"><i/></span><span className="chat-greeting">JARVIS · PERSONAL INTELLIGENCE</span><strong>{tab === 'dot-chat' ? `Ask ${activeDot.name}` : 'How can I help you today?'}</strong><p>{tab === 'dot-chat' ? `${activeDot.role} · Powered by your selected model.` : 'Ask anything. Your conversation is saved on this iPhone.'}</p></div>}
           {conversation.messages.map(message => <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</small><p>{message.text || (busy ? 'Generating…' : '')}</p>{message.role === 'assistant' && message.text && <div className="message-actions"><button onClick={() => void copyResponse(message.text)} aria-label="Copy response"><Copy size={13}/></button><button onClick={() => { setSpeechPaused(false); void speak(cleanTextForSpeech(message.text)) }} aria-label="Play response"><Play size={13}/></button>{!busy && message.id === [...conversation.messages].reverse().find(item => item.role === 'assistant')?.id && <button onClick={regenerateLast} aria-label="Regenerate response"><Activity size={13}/></button>}</div>}</article>)}<div ref={messagesEnd}/>
           {error && <div className="mobile-error"><ShieldCheck size={16}/><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={15}/></button>{[...conversation.messages].some(message => message.role === 'user') && !busy && <button onClick={regenerateLast}>Retry</button>}</div>}
         </div>
@@ -328,6 +339,7 @@ export function IOSApp() {
         <div className="mobile-settings-group"><div className="mobile-settings-title">LOCAL DATA</div><div className="mobile-setting"><span>Conversations on device</span><strong>{conversations.length}</strong></div><div className="mobile-setting"><span>Windows or desktop dependency</span><strong className="mobile-good">None for local AI</strong></div><button className="mobile-danger-action" onClick={() => { if (window.confirm('Delete all JARVIS conversations stored on this iPhone?')) { setConversations([]); setConversation(newConversation('chat')) } }}><Trash2 size={16}/> Delete local conversations</button></div>
       </section>}
     </main>
+    {voiceLive && <VoiceConversation language={settings.language} provider={settings.provider} busy={busy} ask={(text, retry, onText) => send(text, retry, true, onText)} cancel={stop} speakable={cleanTextForSpeech} close={() => setVoiceLive(false)} />}
     <nav className="mobile-nav" aria-label="Primary navigation">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'mobile-nav-item is-active' : 'mobile-nav-item'} onClick={() => id === 'conversation' ? openConversation() : setTab(id)}><Icon size={18}/><span>{label}</span></button>)}</nav>
     {showSetup && <div className="mobile-setup-backdrop"><section className="mobile-setup"><button className="mobile-setup-close" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }} aria-label="Close setup"><X size={19}/></button><span className="mobile-setup-core"><span/></span><div className="mobile-eyebrow">PRIVATE AI · ON THIS IPHONE</div><h2>Your JARVIS,<br/>independent.</h2><p>Choose Apple’s on-device provider for offline use, or connect OpenAI, Gemini, DeepSeek or Grok with your own API key. Cloud providers send prompts online and may charge your account. Ollama is optional and requires its server to be reachable; Apple on-device AI does not depend on a PC.</p><div className="mobile-setup-state"><span className={providerStatus.available ? 'ready' : ''}/><div><strong>{providerStatus.name}</strong><small>{providerStatus.detail}</small></div></div><button className="mobile-primary" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>{providerStatus.available ? 'Start using JARVIS' : 'Continue to provider setup'} <ChevronRight size={16}/></button><button className="mobile-setup-settings" onClick={() => { setTab('settings'); setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>Review provider options</button></section></div>}
   </div>
