@@ -5,7 +5,7 @@
     instance_type: mac_mini_m2
 
     environment:
-      node: 22
+      node: 24
       xcode: latest
 
     scripts:
@@ -67,3 +67,4 @@
       - artifacts/*.ipa
       - /tmp/xcodebuild_logs/*.log
       - build/ios/Build/Products/**/*.dSYM
+
