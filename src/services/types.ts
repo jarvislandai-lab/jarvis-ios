@@ -1,13 +1,36 @@
 export type DotId = 'code' | 'research' | 'business' | 'security' | 'computer' | 'personal'
+export type ProviderId = 'foundation' | 'llama' | 'ollama' | 'openai' | 'gemini' | 'deepseek' | 'grok'
+export type CloudProviderId = Extract<ProviderId, 'openai' | 'gemini' | 'deepseek' | 'grok'>
 export type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string; createdAt: number; dot?: DotId }
 export type Conversation = { id: string; title: string; dot: DotId | 'chat'; messages: ChatMessage[]; updatedAt: number }
-export type ProviderStatus = { id: string; name: string; available: boolean; detail: string; onDevice: boolean; requiresDownload: boolean }
-export type GenerateInput = { prompt: string; system: string; conversationId: string; signal?: AbortSignal; onText?: (text: string) => void }
+export type DeviceCapabilities = {
+  nativeApp: boolean
+  deviceIdentifier?: string
+  osVersion?: string
+  installedMemoryBytes?: number
+  availableStorageBytes?: number
+  metalDevice?: string | null
+  coreMLFrameworkAvailable?: boolean
+  foundationCompatible: boolean
+  foundationSystemAvailable: boolean
+  foundationReady: boolean
+  foundationModelName?: string
+  foundationReason?: string
+  downloadedModels: Array<{ id: string; name: string; bytes: number; verified: boolean }>
+}
+export type ProviderStatus = { id: string; name: string; available: boolean; detail: string; onDevice: boolean; requiresDownload: boolean; initializing?: boolean; capabilities?: DeviceCapabilities }
+export type GenerateInput = { prompt: string; system: string; conversationId: string; model?: string; signal?: AbortSignal; onText?: (text: string) => void }
 
 export interface InferenceProvider {
   status(): Promise<ProviderStatus>
+  initialize?(): Promise<ProviderStatus>
   generate(input: GenerateInput): Promise<string>
   cancel(conversationId: string): Promise<void>
+  hasKey?(): Promise<boolean>
+  storeKey?(key: string): Promise<void>
+  deleteKey?(): Promise<void>
+  listModels?(): Promise<{ id: string; name: string; sizeBytes?: number }[]>
+  configure?(value: string): Promise<void>
 }
 
 export const DOTS: { id: DotId; name: string; role: string; color: string; icon: string; system: string }[] = [

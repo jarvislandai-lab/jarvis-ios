@@ -13,5 +13,7 @@ final class JarvisBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(LocalAIPlugin())
         bridge?.registerPluginInstance(JarvisVoicePlugin())
+        bridge?.registerPluginInstance(CloudAIPlugin())
+        bridge?.registerPluginInstance(OllamaAIPlugin())
     }
 }

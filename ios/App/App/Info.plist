@@ -22,6 +22,13 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>JARVIS uses the microphone only when you start voice input.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>JARVIS connects to an Ollama server you configure on your local network.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>JARVIS converts your spoken request to text on this iPhone when offline recognition is available.</string>
 	<key>LSRequiresIPhoneOS</key>

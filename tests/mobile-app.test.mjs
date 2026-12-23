@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { runSkydive } from '../src/services/skydive.ts'
 import { DEFAULT_SETTINGS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory } from '../src/services/storage.ts'
 import { providers } from '../src/services/provider.ts'
+import { recommendModels } from '../src/services/model-manager.ts'
 
 test('Skydive runs selected local agents sequentially and hands prior output forward', async () => {
   const calls = []
@@ -63,4 +64,43 @@ test('desktop browser never reports a native provider or remote model as local i
   assert.equal((await providers.foundation.status()).available, false)
   assert.equal((await providers.llama.status()).available, false)
   await assert.rejects(providers.foundation.generate({ prompt: 'test', system: '', conversationId: 'test' }), /native iOS application/)
+})
+
+test('cloud providers require native iOS Keychain setup and never report a browser API key', async () => {
+  for (const id of ['openai', 'gemini', 'deepseek', 'grok']) {
+    const status = await providers[id].status()
+    assert.equal(status.available, false)
+    assert.equal(status.onDevice, false)
+    assert.match(status.detail, /native iOS app/)
+    assert.equal(await providers[id].hasKey(), false)
+    await assert.rejects(providers[id].storeKey('not-a-real-key'), /native iOS Keychain/)
+  }
+})
+
+test('Ollama is an optional server provider, not falsely presented as on-device iPhone inference', async () => {
+  const status = await providers.ollama.status()
+  assert.equal(status.onDevice, false)
+  assert.equal(status.available, false)
+  assert.match(status.detail, /runs on that server, not on this iPhone/)
+  await assert.rejects(providers.ollama.configure('http://192.168.1.20:11434'), /native iOS app/)
+  await assert.rejects(providers.ollama.generate({ model: 'qwen3:1.7b', prompt: 'test', system: '', conversationId: 'test' }), /native iOS app/)
+})
+
+test('automatic model recommendation never invents a downloadable or incompatible model', () => {
+  const compatible = recommendModels({ nativeApp: true, foundationCompatible: true, foundationSystemAvailable: false, foundationReady: false, foundationReason: 'Apple Intelligence is not enabled.', downloadedModels: [] })
+  assert.equal(compatible.length, 1)
+  assert.equal(compatible[0].recommended, true)
+  assert.equal(compatible[0].downloadRequired, false)
+  assert.match(compatible[0].reason, /Apple Intelligence is not enabled/)
+  const unsupported = recommendModels({ nativeApp: true, foundationCompatible: false, foundationSystemAvailable: false, foundationReady: false, downloadedModels: [] })
+  assert.equal(unsupported[0].recommended, false)
+  assert.equal(unsupported[0].compatible, false)
+})
+
+test('model selection mode defaults to automatic and persists', () => {
+  const data = new Map()
+  globalThis.localStorage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
+  assert.equal(DEFAULT_SETTINGS.selectionMode, 'automatic')
+  saveSettings({ ...DEFAULT_SETTINGS, selectionMode: 'manual' })
+  assert.equal(loadSettings().selectionMode, 'manual')
 })

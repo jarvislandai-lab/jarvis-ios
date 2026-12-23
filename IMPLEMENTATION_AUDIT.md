@@ -25,7 +25,7 @@ All six Dots share the native on-device provider and role-specific prompts. They
 | Computer Control | Explains iOS-supported action limits | Arbitrary iPhone app control and native paired-PC action execution. |
 | Personal Assistant | Chat-based planning; local conversation storage | OS reminders/calendar integration and durable structured memory beyond saved chats. |
 
-Automated coverage currently verifies provider-unavailable behavior and Skydive handoff/error/cancellation behavior. The requested 12-case real-model test matrix for each agent cannot run here because Foundation Models is only exposed in a supported native iOS runtime and no native GGUF runtime is bundled. No real model response is claimed by these tests.
+All six Dots still share one provider and their role-specific prompts; their actual inference is not verified on this Windows host. Startup now calls the native capability and initialization bridge and requires a non-empty Foundation Models smoke-test response before showing the model as ready. The automatic recommendation is based on native capability data and does not invent GGUF downloads or model sizes. The requested 12-case real-model test matrix for each agent still requires a supported physical iPhone. No real model response is claimed by browser tests.
 
 ## Skydive and chat
 
@@ -59,7 +59,14 @@ The desktop pairing server has a single-use PIN, attempt caps, private-peer and 
 |---|---|
 | Persisted theme presets | Implemented: Deep Midnight, Blue Future, Violet Atmosphere, Cyan Glass, Liquid Glass, Minimal Dark. |
 | Safe areas and reduced motion | Responsive CSS and reduced-motion rule present; device-specific visual verification remains pending. |
-| Local model downloads / GGUF manager | Not implemented. Apple model storage is system-managed; llama.cpp provider reports unavailable. |
+| Apple on-device model capability detection and initialization smoke test | Implemented in the Swift plugin; requires native iPhone validation. Ready state requires a non-empty Foundation Models response. |
+| Automatic/manual model selection preference | Implemented and persisted. Current recommendation has one honest candidate: Apple Foundation Models when compatible; no alternate engine is bundled. |
+| OpenAI, Google Gemini, DeepSeek, and Grok provider selection | Implemented in the iOS Settings model manager. Each provider requires the user's own key; cloud prompts are sent online and may incur provider charges. |
+| Cloud key storage and model discovery | Implemented via native iOS Keychain storage and authenticated provider model-list calls. The model selector is populated from provider responses; selecting a model invalidates the prior verification until a real request succeeds. Native execution still needs iPhone/API-account verification. |
+| Cloud provider inference for Chat, Dots, and Skydive | Implemented through one shared provider interface. Cloud requests are non-streaming in this implementation; no online model is marked verified until its test inference request succeeds. Physical iPhone and real API-key testing remain outstanding. |
+| Ollama provider | Implemented as an optional native iOS client for a user-configured Ollama server: secure endpoint validation, installed model discovery, smallest-installed model suggestion, chat inference, cancellation. The Ollama host runs inference; this is not an iPhone-local Ollama runtime. Requires a running/reachable Ollama host and native iPhone testing. |
+| Automatic recommendation for phone-local inference | Apple Foundation Models remains the automatic on-device recommendation when the native device reports compatibility. Ollama's installed-model suggestion is based on model size for that server connection, not iPhone RAM; it is labelled separately to avoid misleading device-fit claims. |
+| Local model downloads / GGUF manager | Not implemented. Apple model storage is system-managed; llama.cpp provider reports unavailable and no model download is claimed. |
 | OAuth connectors (Gmail/Calendar/GitHub/Drive) | Not implemented in the iOS project. |
 | iPhone camera gestures / calibration / measured FPS | Not implemented; no fake recognition or FPS is displayed. |
 | Remote mouse-speed slider | Not implemented; no authenticated native PC input channel exists to apply it. |
@@ -67,7 +74,9 @@ The desktop pairing server has a single-use PIN, attempt caps, private-peer and 
 ## Tests run
 
 - `npm run build:ios` — passed; five-tab bundle, dedicated stylesheet, relative assets, and exclusion of desktop bundle/endpoints verified.
-- `npm test` — 7 tests passed, 0 failed. Tests cover Skydive execution/handoff/failure/cancel, local storage defaults/persistence, provider unavailable behavior, and companion URL validation.
+- `npm test` — 11 tests passed, 0 failed. Tests cover Skydive execution/handoff/failure/cancel, local storage defaults/persistence, native-only cloud/Ollama provider boundaries, model recommendation honesty, and companion URL validation. These tests do not prove cloud API credentials, native Keychain execution, or an Ollama connection.
+- `npm run typecheck` — passed after adding the cloud provider and model selector.
+- `npm run build` — passed; production iOS bundle assertion confirmed five tabs, dedicated mobile styling, and no Windows app bundle/endpoints.
 - `npm audit` — 0 vulnerabilities after pinning the transitive `plist` override to 5.0.1.
 - `frontend\npm run build` — passed before migration; Windows desktop bundle assertion passed.
-- Real Apple Foundation Models, speech, camera, companion network pairing, connectors, Xcode build, and iPhone runtime remain untested.
+- Real Apple Foundation Models smoke test, speech, camera, companion network pairing, connectors, Xcode build, and iPhone runtime remain untested. The model capability/initialization code changed in this stage but cannot be compiled or executed with Xcode on this Windows host.

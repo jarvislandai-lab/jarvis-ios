@@ -1,0 +1,193 @@
+import Capacitor
+import Foundation
+import Security
+
+@objc(CloudAIPlugin)
+public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "CloudAIPlugin"
+    public let jsName = "CloudAI"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "hasKey", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "storeKey", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "deleteKey", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listModels", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "generate", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
+    ]
+
+    private let service = "com.jarvisdots.mobile.cloud-provider"
+    private let providers: Set<String> = ["openai", "gemini", "deepseek", "grok"]
+    private var requests: [String: Task<Void, Never>] = [:]
+
+    private func provider(_ call: CAPPluginCall) -> String? {
+        guard let value = call.getString("provider"), providers.contains(value) else {
+            call.reject("Choose a supported cloud provider.")
+            return nil
+        }
+        return value
+    }
+
+    private func query(_ provider: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: provider]
+    }
+
+    private func readKey(_ provider: String) -> String? {
+        var item: CFTypeRef?
+        var attributes = query(provider)
+        attributes[kSecReturnData as String] = true
+        attributes[kSecMatchLimit as String] = kSecMatchLimitOne
+        guard SecItemCopyMatching(attributes as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    @objc func hasKey(_ call: CAPPluginCall) {
+        guard let name = provider(call) else { return }
+        call.resolve(["configured": readKey(name) != nil])
+    }
+
+    @objc func storeKey(_ call: CAPPluginCall) {
+        guard let name = provider(call) else { return }
+        guard let key = call.getString("key")?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
+            call.reject("Enter an API key first.")
+            return
+        }
+        let lookup = query(name) as CFDictionary
+        let value = key.data(using: .utf8)!
+        let update = [kSecValueData as String: value] as CFDictionary
+        let updated = SecItemUpdate(lookup, update)
+        if updated == errSecItemNotFound {
+            var item = query(name)
+            item[kSecValueData as String] = value
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            let added = SecItemAdd(item as CFDictionary, nil)
+            guard added == errSecSuccess else { call.reject("Could not save this key to iOS Keychain (\(added))."); return }
+        } else if updated != errSecSuccess {
+            call.reject("Could not update this key in iOS Keychain (\(updated)).")
+            return
+        }
+        call.resolve(["configured": true])
+    }
+
+    @objc func deleteKey(_ call: CAPPluginCall) {
+        guard let name = provider(call) else { return }
+        let result = SecItemDelete(query(name) as CFDictionary)
+        guard result == errSecSuccess || result == errSecItemNotFound else { call.reject("Could not remove the saved API key (\(result))."); return }
+        call.resolve(["configured": false])
+    }
+
+    private func request(_ url: URL, provider: String, key: String, method: String = "GET", body: [String: Any]? = nil) async throws -> [String: Any] {
+        var request = URLRequest(url: url, timeoutInterval: 90)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if provider == "gemini" { request.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
+        else { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw NSError(domain: "JarvisCloudAI", code: 1, userInfo: [NSLocalizedDescriptionKey: "The provider returned no HTTP response."]) }
+        guard (200..<300).contains(http.statusCode) else {
+            var message: String?
+            if let object = try? JSONSerialization.jsonObject(with: data), let json = object as? [String: Any] { message = Self.errorMessage(json) }
+            throw NSError(domain: "JarvisCloudAI", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: message ?? "Provider request failed with HTTP \(http.statusCode)."])
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw NSError(domain: "JarvisCloudAI", code: 2, userInfo: [NSLocalizedDescriptionKey: "The provider returned invalid JSON."]) }
+        return json
+    }
+
+    private static func errorMessage(_ json: [String: Any]) -> String? {
+        if let error = json["error"] as? [String: Any], let message = error["message"] as? String { return message }
+        if let message = json["message"] as? String { return message }
+        return nil
+    }
+
+    @objc func listModels(_ call: CAPPluginCall) {
+        guard let name = provider(call) else { return }
+        guard let key = readKey(name) else { call.reject("Save an API key before loading the provider's models.", "KEY_MISSING"); return }
+        Task {
+            do {
+                let url: URL
+                switch name {
+                case "openai": url = URL(string: "https://api.openai.com/v1/models")!
+                case "deepseek": url = URL(string: "https://api.deepseek.com/models")!
+                case "grok": url = URL(string: "https://api.x.ai/v1/models")!
+                default: url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models")!
+                }
+                let result = try await request(url, provider: name, key: key)
+                let models: [[String: String]]
+                if name == "gemini" {
+                    models = (result["models"] as? [[String: Any]] ?? []).compactMap { model in
+                        guard let methods = model["supportedGenerationMethods"] as? [String], methods.contains("generateContent"), let fullName = model["name"] as? String else { return nil }
+                        return ["id": fullName.replacingOccurrences(of: "models/", with: ""), "name": model["displayName"] as? String ?? fullName]
+                    }
+                } else {
+                    models = (result["data"] as? [[String: Any]] ?? []).compactMap { model in
+                        guard let id = model["id"] as? String else { return nil }
+                        return ["id": id, "name": id]
+                    }
+                }
+                call.resolve(["models": models])
+            } catch { call.reject("Could not load models: \(error.localizedDescription)") }
+        }
+    }
+
+    @objc func generate(_ call: CAPPluginCall) {
+        guard let name = provider(call) else { return }
+        guard let key = readKey(name) else { call.reject("Save an API key for this provider first.", "KEY_MISSING"); return }
+        guard let conversationId = call.getString("conversationId"), !conversationId.isEmpty else { call.reject("A conversation ID is required."); return }
+        guard let model = call.getString("model"), !model.isEmpty,
+              let prompt = call.getString("prompt"), !prompt.isEmpty else { call.reject("A model and prompt are required."); return }
+        let system = call.getString("system") ?? "You are JARVIS, a helpful assistant."
+        requests[conversationId]?.cancel()
+        let task = Task {
+            do {
+                let result: [String: Any]
+                if name == "gemini" {
+                    let safeModel = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? model
+                    let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(safeModel):generateContent")!
+                    result = try await request(url, provider: name, key: key, method: "POST", body: [
+                        "systemInstruction": ["parts": [["text": system]]],
+                        "contents": [["role": "user", "parts": [["text": prompt]]]]
+                    ])
+                    let candidates = result["candidates"] as? [[String: Any]] ?? []
+                    let content = candidates.first?["content"] as? [String: Any]
+                    let parts = content?["parts"] as? [[String: Any]] ?? []
+                    let text = parts.compactMap { $0["text"] as? String }.joined()
+                    guard !text.isEmpty else { throw NSError(domain: "JarvisCloudAI", code: 3, userInfo: [NSLocalizedDescriptionKey: "Gemini returned no text. Check the model and safety result."]) }
+                    self.requests.removeValue(forKey: conversationId)
+                    call.resolve(["text": text])
+                    return
+                }
+                let base: String
+                switch name {
+                case "openai": base = "https://api.openai.com/v1"
+                case "deepseek": base = "https://api.deepseek.com"
+                default: base = "https://api.x.ai/v1"
+                }
+                let url = URL(string: "\(base)/chat/completions")!
+                result = try await request(url, provider: name, key: key, method: "POST", body: [
+                    "model": model,
+                    "messages": [["role": "system", "content": system], ["role": "user", "content": prompt]]
+                ])
+                let choices = result["choices"] as? [[String: Any]] ?? []
+                let message = choices.first?["message"] as? [String: Any]
+                let text = message?["content"] as? String
+                guard let text, !text.isEmpty else { throw NSError(domain: "JarvisCloudAI", code: 4, userInfo: [NSLocalizedDescriptionKey: "The provider returned no text content."]) }
+                call.resolve(["text": text])
+            } catch {
+                if Task.isCancelled { call.reject("Cloud generation cancelled.", "CANCELLED") }
+                else { call.reject("Cloud inference failed: \(error.localizedDescription)") }
+            }
+            self.requests.removeValue(forKey: conversationId)
+        }
+        requests[conversationId] = task
+    }
+
+    @objc func cancel(_ call: CAPPluginCall) {
+        guard let id = call.getString("conversationId") else { call.resolve(); return }
+        requests[id]?.cancel()
+        requests.removeValue(forKey: id)
+        call.resolve()
+    }
+}

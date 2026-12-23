@@ -19,6 +19,8 @@
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 		A71000000000000000000001 /* LocalAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000003 /* LocalAIPlugin.swift */; };
 		A71000000000000000000002 /* JarvisVoicePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000004 /* JarvisVoicePlugin.swift */; };
+		A71000000000000000000005 /* CloudAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000006 /* CloudAIPlugin.swift */; };
+		A71000000000000000000007 /* OllamaAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000008 /* OllamaAIPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -35,6 +37,8 @@
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		A71000000000000000000003 /* LocalAIPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAIPlugin.swift; sourceTree = "<group>"; };
 		A71000000000000000000004 /* JarvisVoicePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisVoicePlugin.swift; sourceTree = "<group>"; };
+		A71000000000000000000006 /* CloudAIPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudAIPlugin.swift; sourceTree = "<group>"; };
+		A71000000000000000000008 /* OllamaAIPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OllamaAIPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -75,6 +79,8 @@
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
 				A71000000000000000000003 /* LocalAIPlugin.swift */,
 				A71000000000000000000004 /* JarvisVoicePlugin.swift */,
+				A71000000000000000000006 /* CloudAIPlugin.swift */,
+				A71000000000000000000008 /* OllamaAIPlugin.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
@@ -170,6 +176,8 @@
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 				A71000000000000000000001 /* LocalAIPlugin.swift in Sources */,
 				A71000000000000000000002 /* JarvisVoicePlugin.swift in Sources */,
+				A71000000000000000000005 /* CloudAIPlugin.swift in Sources */,
+				A71000000000000000000007 /* OllamaAIPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

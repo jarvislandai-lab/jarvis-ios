@@ -1,12 +1,19 @@
-import type { Conversation, DotId } from './types'
+import type { CloudProviderId, Conversation, DotId, ProviderId } from './types'
 
 const CONVERSATIONS = 'jarvis.mobile.conversations.v1'
 const SETTINGS = 'jarvis.mobile.settings.v1'
 const SKYDIVE_HISTORY = 'jarvis.mobile.skydive.v1'
 export type MobileTheme = 'midnight' | 'blue' | 'violet' | 'cyan' | 'glass' | 'minimal'
-export type MobileSettings = { provider: 'foundation' | 'llama'; selectedDot: DotId; voiceEnabled: boolean; speakReplies: boolean; localOnly: boolean; language: string; theme: MobileTheme }
+export type MobileSettings = { provider: ProviderId; selectedModel: string; selectionMode: 'automatic' | 'manual'; ollamaEndpoint: string; selectedDot: DotId; voiceEnabled: boolean; speakReplies: boolean; localOnly: boolean; language: string; theme: MobileTheme }
 export type SkydiveRecord = { id: string; task: string; result: string; createdAt: number; steps: { dot: DotId; state: string }[] }
-export const DEFAULT_SETTINGS: MobileSettings = { provider: 'foundation', selectedDot: 'personal', voiceEnabled: false, speakReplies: false, localOnly: true, language: 'en-US', theme: 'midnight' }
+export const DEFAULT_SETTINGS: MobileSettings = { provider: 'foundation', selectedModel: '', selectionMode: 'automatic', ollamaEndpoint: '', selectedDot: 'personal', voiceEnabled: false, speakReplies: false, localOnly: true, language: 'en-US', theme: 'midnight' }
+
+export const CLOUD_PROVIDERS: { id: CloudProviderId; name: string; accent: string; url: string }[] = [
+  { id: 'openai', name: 'OpenAI', accent: '#93d7c4', url: 'https://platform.openai.com/api-keys' },
+  { id: 'gemini', name: 'Google Gemini', accent: '#91adff', url: 'https://aistudio.google.com/apikey' },
+  { id: 'deepseek', name: 'DeepSeek', accent: '#8fc7ff', url: 'https://platform.deepseek.com/api_keys' },
+  { id: 'grok', name: 'Grok · xAI', accent: '#e3e3e3', url: 'https://console.x.ai/' },
+]
 
 function read<T>(key: string, fallback: T): T {
   try { const value = localStorage.getItem(key); return value ? JSON.parse(value) as T : fallback } catch { return fallback }

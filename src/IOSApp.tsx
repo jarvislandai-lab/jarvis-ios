@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { registerPlugin } from '@capacitor/core'
 import { Activity, ArrowUp, Bot, Check, ChevronRight, CircleStop, Cpu, MessageCircle, Mic, Plus, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
-import { DOTS, type ChatMessage, type Conversation, type DotId } from './services/types'
-import { loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory, type MobileSettings, type MobileTheme, type SkydiveRecord } from './services/storage'
+import { DOTS, type ChatMessage, type CloudProviderId, type Conversation, type DotId, type ProviderStatus } from './services/types'
+import { CLOUD_PROVIDERS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory, type MobileSettings, type MobileTheme, type SkydiveRecord } from './services/storage'
 import { providers } from './services/provider'
+import { recommendModels } from './services/model-manager'
 import { runSkydive, type SkydiveStep } from './services/skydive'
 import { PhoneControlScreen } from './screens/PhoneControlScreen'
 import './ios-app.css'
@@ -15,7 +16,7 @@ export function IOSApp() {
   const [tab, setTab] = useState<Tab>('dots')
   const [settings, setSettings] = useState<MobileSettings>(loadSettings)
   const [conversations, setConversations] = useState(loadConversations)
-  const [providerStatus, setProviderStatus] = useState({ available: false, name: 'Checking on-device model…', detail: 'Checking Apple Foundation Models on this device.' })
+  const [providerStatus, setProviderStatus] = useState<ProviderStatus>({ id: 'foundation', available: false, name: 'Checking on-device model…', detail: 'Checking Apple Foundation Models on this device.', onDevice: true, requiresDownload: false, initializing: true })
   const [conversation, setConversation] = useState<Conversation>(() => newConversation('chat'))
   const [selectedDot, setSelectedDot] = useState<DotId>(settings.selectedDot)
   const [draft, setDraft] = useState('')
@@ -27,6 +28,15 @@ export function IOSApp() {
   const [skydiveHistory, setSkydiveHistory] = useState<SkydiveRecord[]>(loadSkydiveHistory)
   const [voiceState, setVoiceState] = useState<'off' | 'listening' | 'speaking'>('off')
   const [modelTest, setModelTest] = useState('')
+  const [cloudConfigured, setCloudConfigured] = useState<Record<CloudProviderId, boolean>>({ openai: false, gemini: false, deepseek: false, grok: false })
+  const [cloudVerified, setCloudVerified] = useState<CloudProviderId | null>(null)
+  const [cloudModels, setCloudModels] = useState<Partial<Record<CloudProviderId, { id: string; name: string }[]>>>({})
+  const [cloudKeyDraft, setCloudKeyDraft] = useState('')
+  const [cloudNotice, setCloudNotice] = useState('')
+  const [ollamaEndpointDraft, setOllamaEndpointDraft] = useState(settings.ollamaEndpoint)
+  const [ollamaModels, setOllamaModels] = useState<{ id: string; name: string; sizeBytes?: number }[]>([])
+  const [ollamaNotice, setOllamaNotice] = useState('')
+  const [ollamaVerified, setOllamaVerified] = useState(false)
   const [showSetup, setShowSetup] = useState(!localStorage.getItem('jarvis.mobile.setup.v1'))
   const abortRef = useRef<AbortController | null>(null)
   const messagesEnd = useRef<HTMLDivElement>(null)
@@ -35,16 +45,44 @@ export function IOSApp() {
   const provider = providers[settings.provider]
   const clearVoiceListeners = async () => { const current = voiceListeners.current; voiceListeners.current = []; await Promise.all(current.map(listener => listener.remove())) }
 
-  useEffect(() => { void providers.foundation.status().then(status => setProviderStatus({ available: status.available, name: status.name, detail: status.detail })) }, [])
+  const initializeProvider = async () => {
+    setProviderStatus(old => ({ ...old, initializing: true, detail: 'Checking system eligibility and running a real on-device inference test…' }))
+    const status = await providers.foundation.initialize?.() || await providers.foundation.status()
+    setProviderStatus({ ...status, initializing: false })
+    return status
+  }
+  useEffect(() => { void initializeProvider() }, [])
+  useEffect(() => {
+    if (!settings.ollamaEndpoint) return
+    void (async () => { try { await providers.ollama.configure?.(settings.ollamaEndpoint); const models = await providers.ollama.listModels?.(); if (models) setOllamaModels(models) } catch (cause) { setOllamaNotice(`Saved Ollama server is unavailable: ${String(cause)}`) } })()
+  }, [])
+  useEffect(() => {
+    void Promise.all(CLOUD_PROVIDERS.map(async item => {
+      try { return [item.id, await providers[item.id].hasKey?.() || false] as const } catch { return [item.id, false] as const }
+    })).then(entries => setCloudConfigured(Object.fromEntries(entries) as Record<CloudProviderId, boolean>))
+  }, [])
   useEffect(() => { saveConversations(conversations) }, [conversations])
   useEffect(() => { saveSettings(settings) }, [settings])
   useEffect(() => { messagesEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [conversation.messages, busy])
   useEffect(() => () => { abortRef.current?.abort() }, [])
 
   const activeDot = useMemo(() => DOTS.find(dot => dot.id === selectedDot)!, [selectedDot])
-  const activeProviderReady = settings.provider === 'foundation' && providerStatus.available
-  const activeProviderName = settings.provider === 'foundation' ? providerStatus.name : 'llama.cpp · GGUF'
-  const activeProviderDetail = settings.provider === 'foundation' ? providerStatus.detail : 'Native GGUF runtime is not bundled.'
+  const cloudProvider = CLOUD_PROVIDERS.find(item => item.id === settings.provider)
+  const activeProviderReady = settings.provider === 'foundation' ? providerStatus.available : settings.provider === 'ollama' ? ollamaVerified : !!cloudProvider && cloudVerified === cloudProvider.id
+  const activeProviderName = settings.provider === 'foundation' ? providerStatus.name : settings.provider === 'ollama' ? 'Ollama · Local Server' : cloudProvider?.name || 'llama.cpp · GGUF'
+  const activeProviderDetail = settings.provider === 'foundation' ? providerStatus.detail : settings.provider === 'ollama' ? ollamaVerified ? 'Ollama inference test succeeded. Inference runs on the configured Ollama host.' : 'Ollama inference runs on its configured server, not on this iPhone.' : cloudProvider ? cloudVerified === cloudProvider.id ? 'Real provider inference test succeeded this session.' : cloudConfigured[cloudProvider.id] ? 'API key saved. Test the provider to verify access.' : 'Add an API key in Settings.' : 'Native GGUF runtime is not bundled.'
+  const activeProviderBadge = settings.provider === 'foundation' ? providerStatus.available ? 'LOCAL MODEL READY' : providerStatus.initializing ? 'CHECKING MODEL' : 'MODEL UNAVAILABLE' : settings.provider === 'ollama' ? ollamaVerified ? 'OLLAMA VERIFIED' : settings.ollamaEndpoint ? 'OLLAMA · TEST' : 'CONNECT OLLAMA' : cloudProvider ? cloudVerified === cloudProvider.id ? 'CLOUD VERIFIED' : cloudConfigured[cloudProvider.id] ? 'KEY SAVED · TEST' : 'ADD API KEY' : 'MODEL UNAVAILABLE'
+  const modelRecommendation = providerStatus.capabilities ? recommendModels(providerStatus.capabilities)[0] : undefined
+  useEffect(() => {
+    if (!cloudProvider || !cloudConfigured[cloudProvider.id]) return
+    let active = true
+    void providers[cloudProvider.id].listModels?.().then(models => {
+      if (!active) return
+      setCloudModels(old => ({ ...old, [cloudProvider.id]: models }))
+      if (models.length) setSettings(old => old.provider === cloudProvider.id && !old.selectedModel ? { ...old, selectedModel: models[0].id } : old)
+    }).catch(cause => { if (active) setCloudNotice(`Model lookup failed: ${String(cause)}`) })
+    return () => { active = false }
+  }, [cloudProvider?.id, cloudConfigured])
   const persistConversation = (updated: Conversation) => {
     setConversation(updated)
     setConversations(old => [updated, ...old.filter(item => item.id !== updated.id)].slice(0, 60))
@@ -71,6 +109,7 @@ export function IOSApp() {
       const history = current.messages.slice(-10).map(message => `${message.role === 'user' ? 'User' : activeDot.name}: ${message.text}`).join('\n')
       const answer = await provider.generate({
         conversationId: conversation.id,
+        model: settings.selectedModel || undefined,
         system: activeDot.system,
         prompt: `${history}\n\nRespond to the latest user message.`,
         signal: controller.signal,
@@ -124,7 +163,7 @@ export function IOSApp() {
     setBusy(true); setError(''); setSkydiveResult('')
     const controller = new AbortController(); abortRef.current = controller
     try {
-      const result = await runSkydive(task, provider, controller.signal, (next, text) => { setSteps(next); if (text) setSkydiveResult(text) })
+      const result = await runSkydive(task, provider, controller.signal, (next, text) => { setSteps(next); if (text) setSkydiveResult(text) }, settings.selectedModel || undefined)
       const record = { id: crypto.randomUUID(), task, result: result.finalText, createdAt: Date.now(), steps: result.steps.map(({ dot, state }) => ({ dot, state })) }
       setSkydiveHistory(old => { const next = [record, ...old].slice(0, 40); saveSkydiveHistory(next); return next })
     }
@@ -132,11 +171,76 @@ export function IOSApp() {
     finally { setBusy(false); abortRef.current = null }
   }
   const testLocalModel = async () => {
-    setModelTest('Running a real local inference check…'); setError('')
+    setModelTest(settings.provider === 'foundation' ? 'Initializing the selected provider with a real on-device inference check…' : 'Sending a real verification request to the selected cloud provider…'); setError('')
     try {
-      const result = await provider.generate({ conversationId: `model-check-${crypto.randomUUID()}`, system: 'Reply with a short confirmation that you are the selected JARVIS local provider.', prompt: 'Reply with: Local inference is responding.', onText: value => setModelTest(value) })
-      setModelTest(`Inference completed on device: ${result}`)
+      if (settings.provider === 'foundation') {
+        const initialized = await initializeProvider()
+        if (!initialized.available) throw new Error(initialized.detail)
+      }
+      if (settings.provider === 'llama') throw new Error((await provider.status()).detail)
+      const result = await provider.generate({ conversationId: `model-check-${crypto.randomUUID()}`, model: settings.selectedModel || undefined, system: 'You are testing the selected JARVIS provider. Reply only with the word READY.', prompt: 'Reply only: READY.', onText: value => setModelTest(value) })
+      if (cloudProvider) setCloudVerified(cloudProvider.id)
+      if (settings.provider === 'ollama') setOllamaVerified(true)
+      setModelTest(settings.provider === 'foundation' ? `On-device inference succeeded: ${result}` : `Real ${activeProviderName} inference succeeded: ${result}`)
     } catch (cause) { setModelTest(`Test failed: ${String(cause)}`) }
+  }
+  const chooseCloudProvider = (id: CloudProviderId) => {
+    setSettings(old => ({ ...old, provider: id, selectionMode: 'manual', localOnly: false, selectedModel: '' }))
+    setCloudKeyDraft(''); setCloudNotice(''); setModelTest('')
+    if (cloudConfigured[id]) void providers[id].listModels?.().then(models => {
+      setCloudModels(old => ({ ...old, [id]: models }))
+      if (models.length) setSettings(old => old.provider === id && !old.selectedModel ? { ...old, selectedModel: models[0].id } : old)
+    }).catch(cause => setCloudNotice(`Model lookup failed: ${String(cause)}`))
+  }
+  const saveCloudKey = async () => {
+    if (!cloudProvider) return
+    try {
+      await providers[cloudProvider.id].storeKey?.(cloudKeyDraft)
+      setCloudConfigured(old => ({ ...old, [cloudProvider.id]: true }))
+      setCloudVerified(null); setCloudKeyDraft('')
+      setCloudNotice('Saved securely to iOS Keychain. Loading models from the provider…')
+      const models = await providers[cloudProvider.id].listModels?.() || []
+      setCloudModels(old => ({ ...old, [cloudProvider.id]: models }))
+      if (models.length) {
+        setSettings(old => ({ ...old, selectedModel: models.some(item => item.id === old.selectedModel) ? old.selectedModel : models[0].id }))
+        setCloudNotice(`API key accepted. Loaded ${models.length} model choices from ${cloudProvider.name}. Run the inference test before using it.`)
+      } else setCloudNotice('Key saved, but the provider returned no text-generation models.')
+    } catch (cause) { setCloudNotice(`Could not verify and load models: ${String(cause)}`) }
+  }
+  const reloadCloudModels = async () => {
+    if (!cloudProvider) return
+    try {
+      const models = await providers[cloudProvider.id].listModels?.() || []
+      setCloudModels(old => ({ ...old, [cloudProvider.id]: models }))
+      if (models.length && !models.some(item => item.id === settings.selectedModel)) setSettings(old => ({ ...old, selectedModel: models[0].id }))
+      setCloudNotice(`Loaded ${models.length} model choices from ${cloudProvider.name}.`)
+    } catch (cause) { setCloudNotice(`Model lookup failed: ${String(cause)}`) }
+  }
+  const deleteCloudKey = async () => {
+    if (!cloudProvider || !window.confirm(`Remove the ${cloudProvider.name} key from this iPhone?`)) return
+    try {
+      await providers[cloudProvider.id].deleteKey?.()
+      setCloudConfigured(old => ({ ...old, [cloudProvider.id]: false }))
+      setCloudModels(old => ({ ...old, [cloudProvider.id]: [] }))
+      setCloudVerified(null); setSettings(old => ({ ...old, selectedModel: '' }))
+      setCloudNotice('API key removed from iOS Keychain.')
+    } catch (cause) { setCloudNotice(`Could not remove the key: ${String(cause)}`) }
+  }
+  const chooseOllama = () => {
+    setSettings(old => ({ ...old, provider: 'ollama', selectionMode: 'manual', localOnly: false }))
+    setOllamaVerified(false); setModelTest(''); setOllamaNotice('Ollama is an optional server connection. Inference runs on the configured host, not on the iPhone.')
+  }
+  const connectOllama = async () => {
+    try {
+      await providers.ollama.configure?.(ollamaEndpointDraft.trim())
+      setSettings(old => ({ ...old, provider: 'ollama', selectionMode: 'manual', localOnly: false, ollamaEndpoint: ollamaEndpointDraft.trim() }))
+      setOllamaVerified(false)
+      const models = await providers.ollama.listModels?.() || []
+      setOllamaModels(models)
+      const lightRecommendation = [...models].sort((a, b) => (a.sizeBytes || Number.MAX_SAFE_INTEGER) - (b.sizeBytes || Number.MAX_SAFE_INTEGER))[0]
+      if (lightRecommendation) setSettings(old => ({ ...old, selectedModel: lightRecommendation.id }))
+      setOllamaNotice(models.length ? `Connected. ${models.length} installed model(s) found. Suggested starting model: ${lightRecommendation?.name}. It runs on the Ollama server, not on this iPhone.` : 'Connected, but no models are installed on this Ollama server yet.')
+    } catch (cause) { setOllamaNotice(`Could not connect to Ollama: ${String(cause)}`) }
   }
 
   const nav = [
@@ -151,8 +255,8 @@ export function IOSApp() {
     <header className="mobile-header"><div className="mobile-brand"><span className="mobile-mark"><span/></span><div><strong>JARVIS</strong><small>PERSONAL INTELLIGENCE</small></div></div><span className={`mobile-provider-dot ${activeProviderReady ? 'ready' : ''}`} title={activeProviderDetail}/></header>
     <main className="mobile-content">
       {tab === 'dots' && <section className="mobile-page dots-home">
-        <div className="dots-status-line"><span className="mobile-eyebrow">JARVIS INTELLIGENCE</span><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderReady ? 'ON DEVICE' : 'MODEL UNAVAILABLE'}</span></div>
-        <div className="hero-orb-stage" aria-label="JARVIS identity visualization"><div className="hero-orb"><i className="orb-arc arc-a"/><i className="orb-arc arc-b"/><i className="orb-arc arc-c"/><i className="orb-core"/><i className="orb-flare flare-a"/><i className="orb-flare flare-b"/></div><span className="orb-caption">LOCAL INTELLIGENCE · {activeProviderReady ? 'READY' : 'STANDBY'}</span></div>
+        <div className="dots-status-line"><span className="mobile-eyebrow">JARVIS INTELLIGENCE</span><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span></div>
+        <div className="hero-orb-stage" aria-label="JARVIS identity visualization"><div className="hero-orb"><i className="orb-arc arc-a"/><i className="orb-arc arc-b"/><i className="orb-arc arc-c"/><i className="orb-core"/><i className="orb-flare flare-a"/><i className="orb-flare flare-b"/></div><span className="orb-caption">{settings.provider === 'ollama' ? 'OLLAMA SERVER ROUTE · ' : cloudProvider ? 'CLOUD ROUTE · ' : 'ON-DEVICE ROUTE · '}{activeProviderReady ? 'VERIFIED' : 'STANDBY'}</span></div>
         <div className="dots-welcome"><span>Hello.</span><h1>How can I help<br/>you today?</h1><p>Choose a specialist to start a private conversation.</p></div>
         <article className={`mobile-model-banner ${activeProviderReady ? 'is-ready' : ''}`}><span className="mobile-model-icon"><Cpu size={17}/></span><div><strong>{activeProviderName}</strong><small>{activeProviderDetail}</small></div><span className="mobile-model-state">{activeProviderReady ? 'READY' : 'CHECK'}</span></article>
         <div className="agent-section-head"><div><span className="mobile-eyebrow">YOUR SPECIALISTS</span><small>Six focused ways to work with JARVIS</small></div><span>{DOTS.length} DOTS</span></div>
@@ -163,8 +267,8 @@ export function IOSApp() {
 
       {tab === 'chat' && <section className="mobile-chat-page">
         <div className="mobile-chat-head"><button className="mobile-back-button" onClick={() => setTab('dots')} aria-label="Back to Dots"><ChevronRight size={18}/></button><div><div className="mobile-chat-title"><span className="mobile-dot-orb" style={{ '--dot-color': activeDot.color } as React.CSSProperties}>{activeDot.icon}</span><div><h1>{activeDot.name}</h1><span>{activeDot.role}</span></div></div></div><button className="mobile-icon-button" onClick={() => newChat(selectedDot)} aria-label="New conversation"><Plus size={19}/></button></div>
-        <div className="chat-model-strip"><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderReady ? 'LOCAL MODEL READY' : 'MODEL UNAVAILABLE'}</span><span>{activeProviderName}</span></div>
-        <div className="mobile-messages">{conversation.messages.length === 0 && <div className="mobile-chat-empty"><span className="chat-empty-orb"><i/></span><strong>Start a conversation</strong><p>Messages stay on this iPhone when your selected on-device model is available.</p></div>}
+        <div className="chat-model-strip"><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span><span>{activeProviderName}{cloudProvider && settings.selectedModel ? ` · ${settings.selectedModel}` : ''}</span></div>
+        <div className="mobile-messages">{conversation.messages.length === 0 && <div className="mobile-chat-empty"><span className="chat-empty-orb"><i/></span><span className="chat-greeting">JARVIS · PERSONAL INTELLIGENCE</span><strong>How can I help<br/>you today?</strong><p>Private conversation on this iPhone when the selected on-device model is ready.</p></div>}
           {conversation.messages.map(message => <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : activeDot.name}</small><p>{message.text || (busy ? 'Generating…' : '')}</p></article>)}<div ref={messagesEnd}/>
           {error && <div className="mobile-error"><ShieldCheck size={16}/><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={15}/></button></div>}
         </div>
@@ -182,17 +286,19 @@ export function IOSApp() {
         {error && <div className="mobile-error"><ShieldCheck size={16}/><span>{error}</span></div>}
       </section>}
 
-      {tab === 'phone' && <PhoneControlScreen />}
+      {tab === 'settings' && <><div className="mobile-settings-group cloud-provider-group"><div className="mobile-settings-title">CHOOSE AN AI PROVIDER</div><button className={`cloud-provider-row ${settings.provider === 'foundation' ? 'selected' : ''}`} onClick={() => { setSettings(old => ({ ...old, provider: 'foundation', selectionMode: 'automatic', selectedModel: '', localOnly: true })); setCloudNotice('') }}><span className="cloud-provider-symbol apple-symbol">✳</span><span><strong>Apple Foundation Models</strong><small>On-device · private · offline when system model is ready</small></span><i>{providerStatus.available ? 'READY' : 'SYSTEM'}</i></button><button className={`cloud-provider-row ${settings.provider === 'ollama' ? 'selected' : ''}`} onClick={chooseOllama} style={{ '--provider-accent': '#a8dcff' } as React.CSSProperties}><span className="cloud-provider-symbol">∞</span><span><strong>Ollama · Local Server</strong><small>Use installed Ollama models over a network connection</small></span><i>{ollamaModels.length ? `${ollamaModels.length} MODELS` : 'CONNECT'}</i></button>{CLOUD_PROVIDERS.map(item => <button key={item.id} className={`cloud-provider-row ${settings.provider === item.id ? 'selected' : ''}`} onClick={() => chooseCloudProvider(item.id)} style={{ '--provider-accent': item.accent } as React.CSSProperties}><span className="cloud-provider-symbol">{item.id === 'openai' ? '◉' : item.id === 'gemini' ? '✦' : item.id === 'deepseek' ? '◈' : '𝕏'}</span><span><strong>{item.name}</strong><small>Cloud API · requires your own key · sends prompts online</small></span><i className={cloudConfigured[item.id] ? 'key-saved' : ''}>{cloudConfigured[item.id] ? 'KEY SAVED' : 'ADD KEY'}</i></button>)}</div>
+        {settings.provider === 'ollama' && <div className="mobile-settings-group cloud-config"><div className="mobile-settings-title">OLLAMA SERVER · MODEL PICKER</div><p className="cloud-disclosure">Ollama runs the model on its server, not inside this iPhone. The server must stay powered on and reachable. For Ollama on another device, enter its LAN address such as http://192.168.1.20:11434. This is an optional connection; JARVIS’s on-device Apple provider remains independent.</p><label className="cloud-key-field"><span>Ollama server URL</span><input type="url" autoCapitalize="none" spellCheck={false} placeholder="http://192.168.1.20:11434" value={ollamaEndpointDraft} onChange={event => setOllamaEndpointDraft(event.target.value)} /></label><button className="mobile-primary" onClick={() => void connectOllama()} disabled={!ollamaEndpointDraft.trim()}>Connect & discover installed models</button>{ollamaModels.length > 0 && <><label className="mobile-select-row cloud-model-select"><span>Installed Ollama model</span><select value={settings.selectedModel} onChange={event => { setOllamaVerified(false); setSettings(old => ({ ...old, selectedModel: event.target.value })) }}><option value="">Choose model…</option>{ollamaModels.map(model => <option key={model.id} value={model.id}>{model.name}{model.sizeBytes ? ` · ${(model.sizeBytes / 1024 ** 3).toFixed(1)} GB` : ''}</option>)}</select></label><p className="cloud-disclosure">Suggested starting model: the smallest installed model returned by Ollama. That suggestion describes this connection only; the actual model requirement depends on the Ollama host, not iPhone RAM.</p><button className="mobile-secondary-action" onClick={() => void testLocalModel()} disabled={!settings.selectedModel}><Check size={16}/> Test selected model inference <ChevronRight size={15}/></button></>}{ollamaNotice && <p className="cloud-notice">{ollamaNotice}</p>}{modelTest && settings.provider === 'ollama' && <p className="mobile-model-test-result">{modelTest}</p>}</div>}
+        {cloudProvider && <div className="mobile-settings-group cloud-config"><div className="mobile-settings-title">{cloudProvider.name.toUpperCase()} · API KEY & MODEL</div><p className="cloud-disclosure">Cloud requests leave this iPhone and go to {cloudProvider.name}. Provider charges, retention, account rules and privacy terms apply. JARVIS stores your key only in this iPhone’s Keychain.</p><label className="cloud-key-field"><span>{cloudConfigured[cloudProvider.id] ? 'Replace API key' : 'API key'}</span><input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={cloudConfigured[cloudProvider.id] ? 'Enter a replacement key' : 'Paste your provider API key'} value={cloudKeyDraft} onChange={event => setCloudKeyDraft(event.target.value)} /></label><div className="cloud-actions"><button className="mobile-primary" onClick={() => void saveCloudKey()} disabled={!cloudKeyDraft.trim()}>{cloudConfigured[cloudProvider.id] ? 'Update key & load models' : 'Save key & load models'}</button>{cloudConfigured[cloudProvider.id] && <button className="cloud-delete-button" onClick={() => void deleteCloudKey()}>Remove key</button>}</div>{cloudConfigured[cloudProvider.id] && <><label className="mobile-select-row cloud-model-select"><span>Model from provider</span><select value={settings.selectedModel} onChange={event => { setCloudVerified(null); setSettings(old => ({ ...old, selectedModel: event.target.value })) }}><option value="">Choose model…</option>{(cloudModels[cloudProvider.id] || []).map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label><button className="mobile-secondary-action" onClick={() => void reloadCloudModels()}><Activity size={16}/> Refresh provider model list <ChevronRight size={15}/></button><button className="mobile-secondary-action" onClick={() => void testLocalModel()} disabled={!settings.selectedModel}><Check size={16}/> Send real model test request <ChevronRight size={15}/></button></>}{cloudNotice && <p className="cloud-notice">{cloudNotice}</p>}{modelTest && settings.provider !== 'foundation' && <p className="mobile-model-test-result">{modelTest}</p>}<a className="cloud-key-help" href={cloudProvider.url} target="_blank" rel="noreferrer">Open {cloudProvider.name} API key page <ChevronRight size={14}/></a></div>}</>}\n      {tab === 'phone' && <PhoneControlScreen />}
 
-      {tab === 'settings' && <section className="mobile-page settings-page"><div className="settings-page-head"><div><span className="mobile-eyebrow">DEVICE & INTELLIGENCE</span><h1>Model Manager</h1></div><span className="settings-device-mark"><Cpu size={17}/></span></div><p className="mobile-lede">On-device models and private app controls.</p>
-        <div className="model-manager-summary"><span className="model-manager-mark">J</span><div><strong>{activeProviderName}</strong><small>{activeProviderReady ? 'Available on this iPhone' : settings.provider === 'foundation' ? providerStatus.detail : 'Native runtime not installed'}</small></div><span className={`model-state-dot ${activeProviderReady?'ready':''}`}/></div>
-        <div className="mobile-settings-group model-groups"><div className="mobile-settings-title">LOCAL MODEL PROVIDERS</div><div className="model-family-label"><span className="family-icon apple">A</span><span><strong>Apple Intelligence</strong><small>System-managed · no JARVIS download</small></span><ChevronRight size={15}/></div><button className={`mobile-provider-choice ${settings.provider === 'foundation' ? 'selected' : ''}`} onClick={() => setSettings(old => ({ ...old, provider: 'foundation' }))}><span className="model-family-icon">◉</span><span><strong>Foundation Models</strong><small>{providerStatus.available ? 'On-device provider available' : providerStatus.detail}</small></span><i>{providerStatus.available ? 'READY' : 'CHECK'}</i></button><div className="model-family-label"><span className="family-icon llama">∞</span><span><strong>llama.cpp · GGUF</strong><small>Native Metal runtime</small></span><ChevronRight size={15}/></div><button className={`mobile-provider-choice ${settings.provider === 'llama' ? 'selected' : ''}`} onClick={() => setSettings(old => ({ ...old, provider: 'llama' }))}><span className="model-family-icon">◌</span><span><strong>Local GGUF models</strong><small>Runtime and model downloads are not in this build.</small></span><i>UNAVAILABLE</i></button><div className="model-storage-line"><span>Model storage</span><strong>Apple model storage is managed by iOS</strong></div><button className="mobile-secondary-action model-test-action" onClick={() => void testLocalModel()}><Activity size={16}/> Test selected provider <ChevronRight size={15}/></button>{modelTest && <p className="mobile-model-test-result">{modelTest}</p>}</div>
+      {tab === 'settings' && <section className="mobile-page settings-page"><div className="settings-page-head"><div><span className="mobile-eyebrow">DEVICE & INTELLIGENCE</span><h1>Model Manager</h1></div><span className="settings-device-mark"><Cpu size={17}/></span></div><p className="mobile-lede">Choose Apple on-device AI, connect a local Ollama server, or use your own cloud API keys.</p>
+        <div className="model-manager-summary"><span className="model-manager-mark">J</span><div><strong>{activeProviderName}</strong><small>{activeProviderReady ? settings.provider === 'foundation' ? 'Available on this iPhone' : settings.provider === 'ollama' ? `Ollama server inference verified · ${settings.selectedModel}` : `Online inference verified · ${settings.selectedModel}` : settings.provider === 'foundation' ? providerStatus.detail : settings.provider === 'ollama' ? 'Inference runs on your configured Ollama server; this is not an on-device Ollama runtime.' : cloudProvider ? cloudConfigured[cloudProvider.id] ? 'Key saved; run the model test to verify inference.' : 'Add an API key to connect this provider.' : 'Native GGUF runtime is not bundled.'}</small></div><span className={`model-state-dot ${activeProviderReady?'ready':''}`}/></div>
+        <div className="mobile-settings-group model-groups"><div className="mobile-settings-title">ON-DEVICE MODEL · AUTOMATIC SELECTION</div><button className={`mobile-toggle-row ${settings.selectionMode === 'automatic' ? 'on' : ''}`} onClick={() => setSettings(old => old.selectionMode === 'automatic' ? { ...old, selectionMode: 'manual' } : { ...old, selectionMode: 'automatic', provider: 'foundation' })}><Cpu size={18}/><span><strong>Automatic model selection</strong><small>{settings.selectionMode === 'automatic' ? 'Choose the compatible Apple system model when it is available.' : 'Manual provider preference is active.'}</small></span><i/></button><article className="ios-recommended-model"><div className="ios-recommendation-tag">{modelRecommendation?.recommended ? 'RECOMMENDED FOR THIS IPHONE' : 'BEST AVAILABLE ON-DEVICE OPTION'}</div><strong>{modelRecommendation?.name || 'Apple Foundation Models'}</strong><p>{modelRecommendation?.reason || 'Runtime compatibility is checked by the native iPhone app.'} {modelRecommendation?.storageDescription || 'iOS manages the system model; JARVIS does not bundle a downloadable model.'}</p><div className="ios-model-facts"><span>Model size<strong>{modelRecommendation?.sizeDescription || 'System-managed'}</strong></span><span>Memory<strong>{modelRecommendation?.memoryDescription || 'iOS-managed'}</strong></span><span>Performance<strong>{modelRecommendation?.performanceDescription || 'Not measured'}</strong></span></div><button className="mobile-secondary-action model-test-action" onClick={() => void initializeProvider()} disabled={providerStatus.initializing}><Activity size={16}/>{providerStatus.initializing ? 'Checking model…' : providerStatus.available ? 'Recheck on-device model' : 'Initialize / retry model'}<ChevronRight size={15}/></button></article><div className="ios-capability-list"><div className="mobile-settings-title">DEVICE CAPABILITIES</div><div className="mobile-setting"><span>Device identifier</span><strong>{providerStatus.capabilities?.deviceIdentifier || (providerStatus.capabilities?.nativeApp ? 'Unavailable' : 'Native iPhone required')}</strong></div><div className="mobile-setting"><span>iOS version</span><strong>{providerStatus.capabilities?.osVersion || 'Not reported'}</strong></div><div className="mobile-setting"><span>Installed memory</span><strong>{providerStatus.capabilities?.installedMemoryBytes ? `${Math.round(providerStatus.capabilities.installedMemoryBytes / 1024 ** 3)} GB` : 'Not reported'}</strong></div><div className="mobile-setting"><span>Free storage</span><strong>{providerStatus.capabilities?.availableStorageBytes ? `${(providerStatus.capabilities.availableStorageBytes / 1024 ** 3).toFixed(1)} GB` : 'Not reported'}</strong></div><div className="mobile-setting"><span>Metal device</span><strong>{providerStatus.capabilities?.metalDevice ?? 'Not reported'}</strong></div><div className="mobile-setting"><span>Foundation Models</span><strong className={providerStatus.available ? 'mobile-good' : ''}>{providerStatus.available ? 'Inference verified' : providerStatus.capabilities?.foundationReason || providerStatus.detail}</strong></div></div><div className="model-family-label"><span className="family-icon llama">∞</span><span><strong>llama.cpp · GGUF</strong><small>No native runtime or compatible downloaded model is bundled in this build.</small></span><ChevronRight size={15}/></div><div className="model-storage-line"><span>Model storage</span><strong>Apple model storage is managed by iOS; JARVIS has no verified downloadable model in this build.</strong></div><button className="mobile-secondary-action model-test-action" onClick={() => void testLocalModel()} disabled={providerStatus.initializing}><Activity size={16}/> Run real inference test <ChevronRight size={15}/></button>{modelTest && <p className="mobile-model-test-result">{modelTest}</p>}</div>
         <div className="mobile-settings-group"><div className="mobile-settings-title">VOICE</div><button className={`mobile-toggle-row ${settings.speakReplies ? 'on' : ''}`} onClick={() => setSettings(old => ({ ...old, speakReplies: !old.speakReplies }))}><Volume2 size={18}/><span><strong>Speak replies</strong><small>Use native speech output after a response.</small></span><i/></button><label className="mobile-select-row"><span>Recognition language</span><select value={settings.language} onChange={event => setSettings(old => ({ ...old, language: event.target.value }))}><option value="en-US">English</option><option value="ru-RU">Русский</option><option value="hy-AM">Հայերեն</option></select></label></div>
         <div className="mobile-settings-group appearance-group"><div className="mobile-settings-title">APPEARANCE · WALLPAPER</div><div className="theme-grid">{([['midnight','Deep Midnight'],['blue','Blue Future'],['violet','Violet Atmosphere'],['cyan','Cyan Glass'],['glass','Liquid Glass'],['minimal','Minimal Dark']] as [MobileTheme,string][]).map(([id,label])=><button key={id} className={`theme-choice theme-${id} ${settings.theme===id?'selected':''}`} onClick={() => setSettings(old => ({ ...old, theme: id }))}><span/><strong>{label}</strong></button>)}</div><p className="mobile-info-note">Theme selection is stored on this device. Reduced motion follows the system preference.</p></div>
         <div className="mobile-settings-group"><div className="mobile-settings-title">LOCAL DATA</div><div className="mobile-setting"><span>Conversations on device</span><strong>{conversations.length}</strong></div><div className="mobile-setting"><span>Windows or desktop dependency</span><strong className="mobile-good">None for local AI</strong></div><button className="mobile-danger-action" onClick={() => { if (window.confirm('Delete all JARVIS conversations stored on this iPhone?')) { setConversations([]); setConversation(newConversation('chat')) } }}><Trash2 size={16}/> Delete local conversations</button></div>
       </section>}
     </main>
     <nav className="mobile-nav" aria-label="Primary navigation">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'mobile-nav-item is-active' : 'mobile-nav-item'} onClick={() => setTab(id)}><Icon size={18}/><span>{label}</span></button>)}</nav>
-    {showSetup && <div className="mobile-setup-backdrop"><section className="mobile-setup"><button className="mobile-setup-close" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }} aria-label="Close setup"><X size={19}/></button><span className="mobile-setup-core"><span/></span><div className="mobile-eyebrow">PRIVATE AI · ON THIS IPHONE</div><h2>Your JARVIS,<br/>independent.</h2><p>Choose an on-device provider and check its real availability. No Windows PC, desktop server, VPN or cloud API is required.</p><div className="mobile-setup-state"><span className={providerStatus.available ? 'ready' : ''}/><div><strong>{providerStatus.name}</strong><small>{providerStatus.detail}</small></div></div><button className="mobile-primary" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>{providerStatus.available ? 'Start using JARVIS' : 'Continue to provider setup'} <ChevronRight size={16}/></button><button className="mobile-setup-settings" onClick={() => { setTab('settings'); setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>Review provider options</button></section></div>}
+    {showSetup && <div className="mobile-setup-backdrop"><section className="mobile-setup"><button className="mobile-setup-close" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }} aria-label="Close setup"><X size={19}/></button><span className="mobile-setup-core"><span/></span><div className="mobile-eyebrow">PRIVATE AI · ON THIS IPHONE</div><h2>Your JARVIS,<br/>independent.</h2><p>Choose Apple’s on-device provider for offline use, or connect OpenAI, Gemini, DeepSeek or Grok with your own API key. Cloud providers send prompts online and may charge your account. Ollama is optional and requires its server to be reachable; Apple on-device AI does not depend on a PC.</p><div className="mobile-setup-state"><span className={providerStatus.available ? 'ready' : ''}/><div><strong>{providerStatus.name}</strong><small>{providerStatus.detail}</small></div></div><button className="mobile-primary" onClick={() => { setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>{providerStatus.available ? 'Start using JARVIS' : 'Continue to provider setup'} <ChevronRight size={16}/></button><button className="mobile-setup-settings" onClick={() => { setTab('settings'); setShowSetup(false); localStorage.setItem('jarvis.mobile.setup.v1', '1') }}>Review provider options</button></section></div>}
   </div>
 }

@@ -1,23 +1,60 @@
 import { registerPlugin, Capacitor } from '@capacitor/core'
-import type { GenerateInput, InferenceProvider, ProviderStatus } from './types'
+import type { CloudProviderId, DeviceCapabilities, GenerateInput, InferenceProvider, ProviderId, ProviderStatus } from './types'
 
 type NativeAI = {
-  status(): Promise<{ available: boolean; detail: string; model: string }>
+  status(): Promise<{ available: boolean; detail: string; model: string; capabilities?: DeviceCapabilities }>
+  initialize(): Promise<{ available: boolean; detail: string; model: string; capabilities?: DeviceCapabilities; probe?: string }>
   generate(options: { conversationId: string; system: string; prompt: string }): Promise<{ text: string }>
   cancel(options: { conversationId: string }): Promise<void>
   addListener(eventName: 'generation', listener: (event: { conversationId: string; text: string }) => void): Promise<{ remove(): Promise<void> }>
 }
 const NativeAIPlugin = registerPlugin<NativeAI>('LocalAI')
+type NativeCloud = {
+  hasKey(input: { provider: CloudProviderId }): Promise<{ configured: boolean }>
+  storeKey(input: { provider: CloudProviderId; key: string }): Promise<{ configured: boolean }>
+  deleteKey(input: { provider: CloudProviderId }): Promise<{ configured: boolean }>
+  listModels(input: { provider: CloudProviderId }): Promise<{ models: { id: string; name: string }[] }>
+  generate(input: { provider: CloudProviderId; model: string; conversationId: string; system: string; prompt: string }): Promise<{ text: string }>
+  cancel(input: { conversationId: string }): Promise<void>
+}
+const NativeCloudPlugin = registerPlugin<NativeCloud>('CloudAI')
+type NativeOllama = {
+  configure(input: { endpoint: string }): Promise<{ endpoint: string }>
+  listModels(): Promise<{ models: { id: string; name: string; sizeBytes?: number }[] }>
+  generate(input: { model: string; conversationId: string; system: string; prompt: string }): Promise<{ text: string }>
+  cancel(input: { conversationId: string }): Promise<void>
+}
+const NativeOllamaPlugin = registerPlugin<NativeOllama>('OllamaAI')
+let ollamaEndpoint = ''
 
 export class FoundationModelsProvider implements InferenceProvider {
+  private lastCapabilities?: DeviceCapabilities
+  private initialization?: Promise<ProviderStatus>
+
   async status(): Promise<ProviderStatus> {
-    if (!Capacitor.isNativePlatform()) return { id: 'foundation', name: 'Apple Foundation Models', available: false, detail: 'Available only inside a compatible native iOS app.', onDevice: true, requiresDownload: false }
+    if (!Capacitor.isNativePlatform()) return { id: 'foundation', name: 'Apple Foundation Models', available: false, detail: 'Native device capability checks and Foundation Models inference require the iOS app; this browser preview has no local inference engine.', onDevice: true, requiresDownload: false, capabilities: { nativeApp: false, foundationCompatible: false, foundationSystemAvailable: false, foundationReady: false, downloadedModels: [] } }
     try {
       const result = await NativeAIPlugin.status()
-      return { id: 'foundation', name: result.model || 'Apple Foundation Models', available: result.available, detail: result.detail, onDevice: true, requiresDownload: false }
+      this.lastCapabilities = result.capabilities
+      return { id: 'foundation', name: result.model || 'Apple Foundation Models', available: result.available, detail: result.detail, onDevice: true, requiresDownload: false, capabilities: result.capabilities }
     } catch (error) {
       return { id: 'foundation', name: 'Apple Foundation Models', available: false, detail: `Native provider status failed: ${String(error)}`, onDevice: true, requiresDownload: false }
     }
+  }
+
+  async initialize(): Promise<ProviderStatus> {
+    if (!Capacitor.isNativePlatform()) return this.status()
+    if (!this.initialization) this.initialization = (async () => {
+      try {
+        const result = await NativeAIPlugin.initialize()
+        this.lastCapabilities = result.capabilities
+        return { id: 'foundation', name: result.model || 'Apple Foundation Models', available: result.available, detail: result.detail, onDevice: true, requiresDownload: false, capabilities: result.capabilities }
+      } catch (error) {
+        const status = await this.status()
+        return { ...status, available: false, detail: String(error), initializing: false, capabilities: status.capabilities || this.lastCapabilities }
+      }
+    })()
+    try { return await this.initialization } finally { this.initialization = undefined }
   }
 
   async generate(input: GenerateInput): Promise<string> {
@@ -50,7 +87,87 @@ export class UnavailableLlamaProvider implements InferenceProvider {
   async cancel() {}
 }
 
-export const providers: Record<'foundation' | 'llama', InferenceProvider> = {
+export class CloudInferenceProvider implements InferenceProvider {
+  readonly id: CloudProviderId
+  readonly name: string
+  constructor(id: CloudProviderId, name: string) { this.id = id; this.name = name }
+  async hasKey() {
+    if (!Capacitor.isNativePlatform()) return false
+    return (await NativeCloudPlugin.hasKey({ provider: this.id })).configured
+  }
+  async storeKey(key: string) {
+    if (!Capacitor.isNativePlatform()) throw new Error('Cloud API keys can only be stored in the native iOS Keychain.')
+    await NativeCloudPlugin.storeKey({ provider: this.id, key })
+  }
+  async deleteKey() {
+    if (!Capacitor.isNativePlatform()) throw new Error('Cloud API keys can only be removed from the native iOS Keychain.')
+    await NativeCloudPlugin.deleteKey({ provider: this.id })
+  }
+  async listModels(): Promise<{ id: string; name: string; sizeBytes?: number }[]> {
+    if (!Capacitor.isNativePlatform()) throw new Error('Model discovery requires the native iOS app and a saved provider key.')
+    return (await NativeCloudPlugin.listModels({ provider: this.id })).models
+  }
+  async status(): Promise<ProviderStatus> {
+    const native = Capacitor.isNativePlatform()
+    let configured = false
+    try { configured = native && await this.hasKey() } catch { configured = false }
+    return { id: this.id, name: this.name, available: configured, detail: !native ? 'Cloud provider setup requires the native iOS app.' : configured ? 'API key is stored in iOS Keychain. Run a provider test to confirm access.' : 'Add your API key to use this online provider.', onDevice: false, requiresDownload: false }
+  }
+  async generate(input: GenerateInput): Promise<string> {
+    if (!Capacitor.isNativePlatform()) throw new Error('Online provider requests require the native iOS app.')
+    if (!await this.hasKey()) throw new Error(`Add a ${this.name} API key in Settings first.`)
+    if (!input.model) throw new Error(`Select a ${this.name} model in Settings first.`)
+    if (input.signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError')
+    const abort = () => { void this.cancel(input.conversationId) }
+    input.signal?.addEventListener('abort', abort, { once: true })
+    try {
+      const result = await NativeCloudPlugin.generate({ provider: this.id, model: input.model, conversationId: input.conversationId, system: input.system, prompt: input.prompt })
+      input.onText?.(result.text)
+      return result.text
+    } finally { input.signal?.removeEventListener('abort', abort) }
+  }
+  async cancel(conversationId: string) { if (Capacitor.isNativePlatform()) await NativeCloudPlugin.cancel({ conversationId }) }
+}
+
+export class OllamaServerProvider implements InferenceProvider {
+  readonly id = 'ollama' as const
+  readonly name = 'Ollama · Local Server'
+  private models: { id: string; name: string; sizeBytes?: number }[] = []
+  async configure(endpoint: string) {
+    if (!Capacitor.isNativePlatform()) throw new Error('Ollama connection requires the native iOS app.')
+    const result = await NativeOllamaPlugin.configure({ endpoint })
+    ollamaEndpoint = result.endpoint
+  }
+  async listModels(): Promise<{ id: string; name: string; sizeBytes?: number }[]> {
+    if (!Capacitor.isNativePlatform()) throw new Error('Connect from the native iOS app to discover models.')
+    if (!ollamaEndpoint) throw new Error('Enter and test an Ollama server URL first.')
+    this.models = (await NativeOllamaPlugin.listModels()).models
+    return this.models
+  }
+  async status(): Promise<ProviderStatus> {
+    return { id: this.id, name: this.name, available: !!ollamaEndpoint, detail: ollamaEndpoint ? 'Ollama server configured. Model inference runs on that server, not on this iPhone.' : 'Enter a reachable Ollama server address. Inference runs on that server, not on this iPhone.', onDevice: false, requiresDownload: false }
+  }
+  async generate(input: GenerateInput) {
+    if (!Capacitor.isNativePlatform()) throw new Error('Ollama server requests require the native iOS app.')
+    if (!ollamaEndpoint) throw new Error('Configure a reachable Ollama server in Settings first.')
+    if (!input.model) throw new Error('Choose a model installed on the Ollama server first.')
+    const abort = () => { void this.cancel(input.conversationId) }
+    input.signal?.addEventListener('abort', abort, { once: true })
+    try {
+      const result = await NativeOllamaPlugin.generate({ model: input.model, conversationId: input.conversationId, system: input.system, prompt: input.prompt })
+      input.onText?.(result.text)
+      return result.text
+    } finally { input.signal?.removeEventListener('abort', abort) }
+  }
+  async cancel(conversationId: string) { if (Capacitor.isNativePlatform()) await NativeOllamaPlugin.cancel({ conversationId }) }
+}
+
+export const providers: Record<ProviderId, InferenceProvider> = {
   foundation: new FoundationModelsProvider(),
   llama: new UnavailableLlamaProvider(),
+  ollama: new OllamaServerProvider(),
+  openai: new CloudInferenceProvider('openai', 'OpenAI'),
+  gemini: new CloudInferenceProvider('gemini', 'Google Gemini'),
+  deepseek: new CloudInferenceProvider('deepseek', 'DeepSeek'),
+  grok: new CloudInferenceProvider('grok', 'Grok · xAI'),
 }
