@@ -21,6 +21,8 @@
 		A71000000000000000000002 /* JarvisVoicePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000004 /* JarvisVoicePlugin.swift */; };
 		A71000000000000000000005 /* CloudAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000006 /* CloudAIPlugin.swift */; };
 		A71000000000000000000007 /* OllamaAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000008 /* OllamaAIPlugin.swift */; };
+		B81000000000000000000001 /* OwnerAuthentication.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81000000000000000000002 /* OwnerAuthentication.swift */; };
+		B81000000000000000000003 /* OwnerAuthenticationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81000000000000000000004 /* OwnerAuthenticationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -39,6 +41,9 @@
 		A71000000000000000000004 /* JarvisVoicePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisVoicePlugin.swift; sourceTree = "<group>"; };
 		A71000000000000000000006 /* CloudAIPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudAIPlugin.swift; sourceTree = "<group>"; };
 		A71000000000000000000008 /* OllamaAIPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OllamaAIPlugin.swift; sourceTree = "<group>"; };
+		B81000000000000000000002 /* OwnerAuthentication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerAuthentication.swift; sourceTree = "<group>"; };
+		B81000000000000000000004 /* OwnerAuthenticationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerAuthenticationTests.swift; sourceTree = "<group>"; };
+		B81000000000000000000005 /* OwnerAuthenticationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OwnerAuthenticationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -50,6 +55,12 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B81000000000000000000006 /* OwnerAuthenticationTests Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -57,6 +68,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3061FED79650016851F /* App */,
+				B81000000000000000000007 /* OwnerAuthenticationTests */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -65,6 +77,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* App.app */,
+				B81000000000000000000005 /* OwnerAuthenticationTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -72,6 +85,7 @@
 		504EC3061FED79650016851F /* App */ = {
 			isa = PBXGroup;
 			children = (
+				B81000000000000000000002 /* OwnerAuthentication.swift */,
 				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
 				9575E844302683A6004C1ED7 /* App.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
@@ -88,6 +102,14 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		B81000000000000000000007 /* OwnerAuthenticationTests */ = {
+			isa = PBXGroup;
+			children = (
+				B81000000000000000000004 /* OwnerAuthenticationTests.swift */,
+			);
+			path = OwnerAuthenticationTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -112,6 +134,22 @@
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		B81000000000000000000008 /* OwnerAuthenticationTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B81000000000000000000009 /* Build configuration list for PBXNativeTarget "OwnerAuthenticationTests" */;
+			buildPhases = (
+				B8100000000000000000000A /* Sources */,
+				B81000000000000000000006 /* OwnerAuthenticationTests Frameworks */,
+			);
+			buildRules = ();
+			dependencies = (
+				B8100000000000000000000B /* PBXTargetDependency */,
+			);
+			name = OwnerAuthenticationTests;
+			productName = OwnerAuthenticationTests;
+			productReference = B81000000000000000000005 /* OwnerAuthenticationTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -146,9 +184,28 @@
 			projectRoot = "";
 			targets = (
 				504EC3031FED79650016851F /* App */,
+				B81000000000000000000008 /* OwnerAuthenticationTests */,
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXContainerItemProxy section */
+		B8100000000000000000000C /* Container proxy for App */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 504EC3031FED79650016851F;
+			remoteInfo = App;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		B8100000000000000000000B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 504EC3031FED79650016851F /* App */;
+			targetProxy = B8100000000000000000000C /* Container proxy for App */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXResourcesBuildPhase section */
 		504EC3021FED79650016851F /* Resources */ = {
@@ -173,11 +230,20 @@
 				9575E845302683A8004C1ED7 /* App.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
+				B81000000000000000000001 /* OwnerAuthentication.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 				A71000000000000000000001 /* LocalAIPlugin.swift in Sources */,
 				A71000000000000000000002 /* JarvisVoicePlugin.swift in Sources */,
 				A71000000000000000000005 /* CloudAIPlugin.swift in Sources */,
 				A71000000000000000000007 /* OllamaAIPlugin.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B8100000000000000000000A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B81000000000000000000003 /* OwnerAuthenticationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -348,6 +414,34 @@
 			};
 			name = Release;
 		};
+		B8100000000000000000000D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jarvisdots.mobile.owner-auth-tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/App.app/App";
+			};
+			name = Debug;
+		};
+		B8100000000000000000000E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jarvisdots.mobile.owner-auth-tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/App.app/App";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -365,6 +459,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B81000000000000000000009 /* Build configuration list for PBXNativeTarget "OwnerAuthenticationTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B8100000000000000000000D /* Debug */,
+				B8100000000000000000000E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
