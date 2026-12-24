@@ -19,7 +19,7 @@ export type DeviceCapabilities = {
   downloadedModels: Array<{ id: string; name: string; bytes: number; verified: boolean }>
 }
 export type ProviderStatus = { id: string; name: string; available: boolean; detail: string; onDevice: boolean; requiresDownload: boolean; initializing?: boolean; capabilities?: DeviceCapabilities }
-export type GenerateInput = { prompt: string; system: string; conversationId: string; model?: string; signal?: AbortSignal; onText?: (text: string) => void }
+export type GenerateInput = { prompt: string; system: string; conversationId: string; model?: string; images?: { mimeType: string; dataBase64: string }[]; signal?: AbortSignal; onText?: (text: string) => void }
 
 export interface InferenceProvider {
   status(): Promise<ProviderStatus>

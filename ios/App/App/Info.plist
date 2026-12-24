@@ -6,6 +6,15 @@
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>JARVIS</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>JARVIS Authentication</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>com.jarvisdots.mobile</string></array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

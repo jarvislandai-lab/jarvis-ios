@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { registerPlugin } from '@capacitor/core'
-import { Activity, ArrowUp, Bot, Home, Check, ChevronRight, CircleStop, Clock3, Copy, Cpu, MessageCircle, Mic, Pause, Play, Plus, Plug, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
+import { Activity, ArrowUp, Bot, Home, Check, ChevronRight, CircleStop, Clock3, Copy, Cpu, ImagePlus, MessageCircle, Mic, Pause, Play, Plus, Plug, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
 import { DOTS, type ChatMessage, type CloudProviderId, type Conversation, type DotId, type ProviderStatus } from './services/types'
 import { CLOUD_PROVIDERS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory, type MobileSettings, type MobileTheme, type SkydiveRecord } from './services/storage'
 import { providers } from './services/provider'
@@ -15,14 +15,22 @@ import { VoiceConversation } from './screens/VoiceConversation'
 import { VoiceOrb } from './screens/VoiceOrb'
 import { AssistantScreen } from './screens/AssistantScreen'
 import { IntegrationsScreen } from './screens/IntegrationsScreen'
+import { AuthExperience } from './screens/AuthExperience'
+import { ResumeExportCard } from './screens/ResumeExportCard'
+import { detectResumeLanguage, initialResumeDraft, isResumeRequest, parseResumeLanguage, resumeFieldAt, resumeQuestion, resumePrompt, resumeSystemPrompt, type ResumeDraft, type ResumeLanguage, RESUME_STORAGE_KEY } from './services/resume'
 import { loadDocuments, loadMemories, loadNotes, loadTasks, loadWorkflows, relevantMemories, saveDocuments, saveMemories, saveNotes, saveTasks, saveWorkflows, searchKnowledge, type AssistantNote, type AssistantTask, type KnowledgeDocument, type MemoryItem, type Workflow } from './services/assistant-data'
 import './ios-app.css'
+import './auth.css'
+import './resume.css'
 
 type Tab = 'home' | 'dots' | 'dot-chat' | 'skydive' | 'conversation' | 'assistant' | 'phone' | 'integrations' | 'settings'
+type ChatImage = { name: string; mimeType: string; dataBase64: string; preview: string }
 const makeMessage = (role: ChatMessage['role'], text: string, dot?: DotId): ChatMessage => ({ id: crypto.randomUUID(), role, text, createdAt: Date.now(), dot })
 
 export function IOSApp() {
   const [tab, setTab] = useState<Tab>('home')
+  const [showAuth, setShowAuth] = useState(false)
+  const [resumeDraft, setResumeDraft] = useState<ResumeDraft | null>(() => { try { const raw = localStorage.getItem(RESUME_STORAGE_KEY); return raw ? JSON.parse(raw) as ResumeDraft : null } catch { return null } })
   const [settings, setSettings] = useState<MobileSettings>(loadSettings)
   const [conversations, setConversations] = useState(loadConversations)
   const [providerStatus, setProviderStatus] = useState<ProviderStatus>({ id: 'foundation', available: false, name: 'Checking on-device model…', detail: 'Checking Apple Foundation Models on this device.', onDevice: true, requiresDownload: false, initializing: true })
@@ -34,6 +42,8 @@ export function IOSApp() {
   const [documents, setDocuments] = useState<KnowledgeDocument[]>(loadDocuments)
   const [selectedDot, setSelectedDot] = useState<DotId>(settings.selectedDot)
   const [draft, setDraft] = useState('')
+  const [chatImages, setChatImages] = useState<ChatImage[]>([])
+  const imageInputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [activity, setActivity] = useState('')
   const [error, setError] = useState('')
@@ -90,6 +100,7 @@ export function IOSApp() {
   useEffect(() => { saveNotes(notes) }, [notes])
   useEffect(() => { saveWorkflows(workflows) }, [workflows])
   useEffect(() => { saveDocuments(documents) }, [documents])
+  useEffect(() => { if (resumeDraft) localStorage.setItem(RESUME_STORAGE_KEY, JSON.stringify(resumeDraft)); else localStorage.removeItem(RESUME_STORAGE_KEY) }, [resumeDraft])
   useEffect(() => { saveSettings(settings) }, [settings])
   useEffect(() => { messagesEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [conversation.messages, busy])
   useEffect(() => () => { abortRef.current?.abort() }, [])
@@ -134,16 +145,108 @@ export function IOSApp() {
   }
   const newChat = (dot: Conversation['dot'] = tab === 'dot-chat' ? selectedDot : 'chat') => { if (busy) stop(); setConversation(newConversation(dot)); setShowConversationHistory(false); setError('') }
 
-  const send = async (text = draft, regenerate = false, live = false, onLive?: (text: string) => void, base: Conversation = conversation) => {
+  const appendResumeTurn = (base: Conversation, prompt: string, reply: string, title?: string) => {
+    const userMessage = makeMessage('user', prompt)
+    const assistantMessage = makeMessage('assistant', reply)
+    persistConversation({ ...base, title: base.messages.length ? base.title : (title || prompt).slice(0, 48), messages: [...base.messages, userMessage, assistantMessage], updatedAt: Date.now() })
+  }
+  const generateResume = async (data: ResumeDraft['data'], language: ResumeLanguage, base: Conversation, replaceText?: string) => {
+    setBusy(true); setActivity('Building your resume'); setError('')
+    const prompt = resumePrompt(data)
+    try {
+      const content = await provider.generate({ conversationId: base.id, model: settings.selectedModel || undefined, system: resumeSystemPrompt(language), prompt, signal: new AbortController().signal })
+      if (!content.trim()) throw new Error('The selected AI provider returned an empty resume. Try again.')
+      setResumeDraft({ conversationId: base.id, language, stage: 'ready', fieldIndex: 12, data, content: content.trim() })
+      if (replaceText) {
+        const messages = [...base.messages]
+        const index = [...messages].reverse().findIndex(message => message.role === 'assistant' && message.text === replaceText)
+        if (index >= 0) messages[messages.length - 1 - index] = { ...messages[messages.length - 1 - index], text: content.trim() }
+        persistConversation({ ...base, messages, updatedAt: Date.now() })
+      } else {
+        const message = makeMessage('assistant', content.trim())
+        persistConversation({ ...base, messages: [...base.messages, message], updatedAt: Date.now() })
+      }
+    } catch (cause) { setError(`Resume generation failed: ${String(cause).replace(/^Error: /, '')}`) }
+    finally { setBusy(false); setActivity('') }
+  }
+  const resumeLanguageChanged = async (language: ResumeLanguage) => {
+    if (!resumeDraft?.content) return
+    const previous = resumeDraft
+    const base = conversations.find(item => item.id === previous.conversationId) || conversation
+    await generateResume(previous.data, language, base, previous.content)
+  }
+  const handleResumeTurn = async (prompt: string, base: Conversation) => {
+    setDraft('')
+    if (!resumeDraft || resumeDraft.conversationId !== base.id) {
+      const language = detectResumeLanguage(prompt)
+      setResumeDraft(initialResumeDraft(base.id, language))
+      const opening = language === 'hy' ? 'Կօգնեմ կազմել մասնագիտական ռեզյումե։' : language === 'ru' ? 'Помогу составить профессиональное резюме.' : 'I’ll help you build a professional resume.'
+      appendResumeTurn(base, prompt, `${opening} ${language === 'hy' ? 'Ավարտական ռեզյումեն ո՞ր լեզվով կազմեմ՝ հայերեն, ռուսերեն, թե անգլերեն։' : language === 'ru' ? 'На каком языке подготовить резюме: русском, армянском или английском?' : 'Which language should the finished resume use: English, Russian, or Armenian?'}`)
+      return
+    }
+    const current = resumeDraft
+    if (current.stage === 'language') {
+      const language = parseResumeLanguage(prompt)
+      if (!language) {
+        const detected = current.language || 'en'
+        appendResumeTurn(base, prompt, detected === 'hy' ? 'Ընտրեք հայերեն, ռուսերեն կամ անգլերեն։ Ո՞ր լեզվով կազմեմ։' : detected === 'ru' ? 'Выберите русский, армянский или английский. На каком языке составить резюме?' : 'Please choose English, Russian, or Armenian for the resume.')
+        return
+      }
+      const next = { ...current, language, stage: 'intake' as const, fieldIndex: 0 }
+      setResumeDraft(next)
+      appendResumeTurn(base, prompt, resumeQuestion(language, 0))
+      return
+    }
+    if (current.stage === 'ready') {
+      if (isResumeRequest(prompt)) {
+        const language = detectResumeLanguage(prompt)
+        const next = initialResumeDraft(base.id, language)
+        setResumeDraft(next)
+        appendResumeTurn(base, prompt, `${language === 'hy' ? 'Կօգնեմ կազմել նոր ռեզյումե։' : language === 'ru' ? 'Помогу составить новое резюме.' : 'I’ll help you build a new resume.'} ${language === 'hy' ? 'Ավարտական ռեզյումեն ո՞ր լեզվով կազմեմ՝ հայերեն, ռուսերեն, թե անգլերեն։' : language === 'ru' ? 'На каком языке подготовить резюме: русском, армянском или английском?' : 'Which language should the finished resume use: English, Russian, or Armenian?'}`)
+      } else appendResumeTurn(base, prompt, current.language === 'hy' ? 'Ձեր ռեզյումեն պատրաստ է։ Կարող եք փոխել լեզուն կամ ձևավորումը և կրկին արտահանել PDF-ը։' : current.language === 'ru' ? 'Резюме готово. Вы можете изменить язык или оформление и снова экспортировать PDF.' : 'Your resume is ready. Change its language or formatting and export the PDF.')
+      return
+    }
+    if (current.fieldIndex >= 12 && current.language) { const withRetry = { ...base, messages: [...base.messages, makeMessage('user', prompt)], updatedAt: Date.now() }; persistConversation(withRetry); await generateResume(current.data, current.language, withRetry); return }
+    const field = resumeFieldAt(current.fieldIndex)
+    if (!field || !current.language) return
+    const data = { ...current.data, [field]: prompt }
+    const nextIndex = current.fieldIndex + 1
+    if (nextIndex < 12) {
+      setResumeDraft({ ...current, data, fieldIndex: nextIndex })
+      appendResumeTurn(base, prompt, resumeQuestion(current.language, nextIndex))
+      return
+    }
+    setResumeDraft({ ...current, data, fieldIndex: nextIndex })
+    const userMessage = makeMessage('user', prompt)
+    const placeholder = makeMessage('assistant', '')
+    const pending = { ...base, messages: [...base.messages, userMessage, placeholder], updatedAt: Date.now() }
+    persistConversation(pending)
+    setBusy(true); setActivity('Building your resume')
+    try {
+      const content = await provider.generate({ conversationId: base.id, model: settings.selectedModel || undefined, system: resumeSystemPrompt(current.language), prompt: resumePrompt(data), signal: new AbortController().signal })
+      if (!content.trim()) throw new Error('The selected AI provider returned an empty resume. Try again.')
+      const final = content.trim()
+      setResumeDraft({ conversationId: base.id, language: current.language, stage: 'ready', fieldIndex: 12, data, content: final })
+      persistConversation({ ...pending, messages: [...base.messages, userMessage, { ...placeholder, text: final }], updatedAt: Date.now() })
+      if (settings.speakReplies) await speak(cleanTextForSpeech(final))
+    } catch (cause) { setError(`Resume generation failed: ${String(cause).replace(/^Error: /, '')}`); persistConversation({ ...pending, messages: [...base.messages, userMessage], updatedAt: Date.now() }) }
+    finally { setBusy(false); setActivity('') }
+  }
+
+  const send = async (text = draft, regenerate = false, live = false, onLive?: (text: string) => void, base: Conversation = conversation, attachments: ChatImage[] = chatImages) => {
     const prompt = text.trim()
     if (!prompt || busy) return
+    const activeResume = resumeDraft?.conversationId === base.id && resumeDraft.stage !== 'ready'
+    if (!regenerate && !live && base.dot === 'chat' && attachments.length === 0 && (activeResume || isResumeRequest(prompt))) { await handleResumeTurn(prompt, base); return }
+    if (attachments.length && settings.provider !== 'openai' && settings.provider !== 'gemini') { setError('Image understanding currently requires a vision-capable OpenAI or Gemini model. Select and test one in Model Center first.'); return }
     setError('')
     const isSpecialist = base.dot !== 'chat'
     const existingUser = regenerate ? [...base.messages].reverse().find(message => message.role === 'user') : undefined
-    const userMessage = existingUser || makeMessage('user', prompt, isSpecialist ? selectedDot : undefined)
+    const imageHint = attachments.length ? `\n\n[Attached image${attachments.length > 1 ? 's' : ''}: ${attachments.map(image => image.name).join(', ')}]` : ''
+    const userMessage = existingUser || makeMessage('user', `${prompt}${imageHint}`, isSpecialist ? selectedDot : undefined)
     const baseMessages = regenerate && existingUser ? base.messages.slice(0, base.messages.indexOf(existingUser) + 1) : base.messages
     const current = { ...base, dot: isSpecialist ? selectedDot : 'chat' as const, title: baseMessages.length ? conversation.title : prompt.slice(0, 48), messages: regenerate && existingUser ? baseMessages : [...baseMessages, userMessage], updatedAt: Date.now() }
-    persistConversation(current); if (!regenerate) setDraft(''); setBusy(true)
+    persistConversation(current); if (!regenerate) { setDraft(''); setChatImages([]) } setBusy(true)
     const controller = new AbortController(); abortRef.current = controller
     const command = parseCommand(prompt)
     let seen = ''
@@ -189,6 +292,7 @@ export function IOSApp() {
         model: settings.selectedModel || undefined,
         system: `${isSpecialist ? activeDot.system : 'You are JARVIS, a thoughtful general-purpose AI assistant. Answer the user directly, help with explanations, reasoning and writing, and use the supplied conversation context for follow-up questions. Never claim access to tools or information you do not have.'}\n\n${LANGUAGE_DIRECTIVE}`,
         prompt: `${history}${seen}${personalContext}\n\nWhen retrieved document sources are present, answer from those excerpts and cite their exact filename and page when available. If they do not contain the answer, say so. Respond to the latest user message.`,
+        images: attachments.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 })),
         signal: controller.signal,
         onText: value => {
           if (abortRef.current !== controller || controller.signal.aborted) return
@@ -352,6 +456,7 @@ export function IOSApp() {
   ]
 
   return <div className={`mobile-shell ${tab === 'home' ? 'is-home' : ''}`} data-theme={settings.theme}>
+    {showAuth && <AuthExperience close={() => setShowAuth(false)} />}
     {tab !== 'home' && tab !== 'integrations' && <header className="mobile-header"><div className="mobile-brand"><span className="mobile-mark"><span/></span><div><strong>JARVIS</strong><small>PERSONAL INTELLIGENCE</small></div></div><span className={`mobile-provider-dot ${activeProviderReady ? 'ready' : ''}`} title={activeProviderDetail}/></header>}
     <main key={tab} className={`mobile-content ${tab === 'conversation' || tab === 'dot-chat' ? 'is-chat' : ''}`}>
       {tab === 'home' && <HomeScreen name={settings.userName} busy={busy} onAsk={askNewChat} onVoice={() => { openConversation(); setVoiceLive(true) }} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} />}
@@ -371,10 +476,10 @@ export function IOSApp() {
         <div className="chat-model-strip"><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span><span>{activeProviderName}{(cloudProvider || settings.provider === 'ollama') && settings.selectedModel ? ` · ${settings.selectedModel}` : ''}</span></div>
         {showConversationHistory && <div className="conversation-history-panel"><div><strong>CONVERSATIONS</strong><button onClick={() => setShowConversationHistory(false)} aria-label="Close history"><X size={16}/></button></div>{conversations.filter(item => tab === 'conversation' ? item.dot === 'chat' : item.dot === selectedDot).slice(0, 12).map(item => <button key={item.id} onClick={() => openConversationItem(item)}><span>{item.title}</span><small>{item.messages.length} messages</small></button>)}<button className="history-new-button" onClick={() => newChat()}>＋ New conversation</button></div>}
         <button className="voice-start" disabled={busy} onClick={() => { void stopSpeaking(); setVoiceLive(true) }}>Start voice conversation</button><div className="mobile-messages">{conversation.messages.length === 0 && <div className="mobile-chat-empty"><VoiceOrb phase="idle" size={190} /><span className="chat-greeting">JARVIS · PERSONAL INTELLIGENCE</span><strong>{tab === 'dot-chat' ? `Ask ${activeDot.name}` : 'How can I help you today?'}</strong><p>{tab === 'dot-chat' ? `${activeDot.role} · Powered by your selected model.` : 'Ask anything. Your conversation is saved on this iPhone.'}</p></div>}
-          {conversation.messages.map(message => <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</small>{message.text ? <p>{message.text}</p> : busy && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity || 'Thinking'}</span></div>}{message.role === 'assistant' && message.text && <div className="message-actions"><button onClick={() => void copyResponse(message.text)} aria-label="Copy response"><Copy size={13}/></button><button onClick={() => { setSpeechPaused(false); void speak(cleanTextForSpeech(message.text)) }} aria-label="Play response"><Play size={13}/></button>{!busy && message.id === [...conversation.messages].reverse().find(item => item.role === 'assistant')?.id && <button onClick={regenerateLast} aria-label="Regenerate response"><Activity size={13}/></button>}</div>}</article>)}{busy && conversation.messages.at(-1)?.role === 'user' && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity}</span></div>}<div ref={messagesEnd}/>
+          {conversation.messages.map(message => <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</small>{message.text ? <p>{message.text}</p> : busy && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity || 'Thinking'}</span></div>}{message.role === 'assistant' && message.text && <div className="message-actions"><button onClick={() => void copyResponse(message.text)} aria-label="Copy response"><Copy size={13}/></button><button onClick={() => { setSpeechPaused(false); void speak(cleanTextForSpeech(message.text)) }} aria-label="Play response"><Play size={13}/></button>{!busy && message.id === [...conversation.messages].reverse().find(item => item.role === 'assistant')?.id && <button onClick={regenerateLast} aria-label="Regenerate response"><Activity size={13}/></button>}</div>}</article>)}{resumeDraft?.conversationId === conversation.id && resumeDraft.stage === 'ready' && <ResumeExportCard key={`${resumeDraft.language}-${resumeDraft.content}`} draft={resumeDraft} onLanguageChange={resumeLanguageChanged}/ >}{busy && conversation.messages.at(-1)?.role === 'user' && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity}</span></div>}<div ref={messagesEnd}/>
           {error && <div className="mobile-error"><ShieldCheck size={16}/><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={15}/></button>{[...conversation.messages].some(message => message.role === 'user') && !busy && <button onClick={regenerateLast}>Retry</button>}</div>}
         </div>
-        <div className="mobile-composer"><textarea value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={tab === 'dot-chat' ? `Ask ${activeDot.name}…` : 'Ask anything…'} rows={2}/><div className="mobile-composer-tools">{(voiceState === 'speaking' || voiceState === 'paused') ? <><button className="voice-live" onClick={() => speechPaused ? void resumeSpeaking() : void pauseSpeaking()} aria-label={speechPaused ? 'Resume speaking' : 'Pause speaking'}>{speechPaused ? <Play size={16}/> : <Pause size={16}/>}</button><button onClick={() => void stopSpeaking()} aria-label="Stop speaking"><CircleStop size={17}/></button></> : <button className={voiceState === 'listening' ? 'voice-live' : ''} onClick={() => void listen()} disabled={busy} aria-label={voiceState === 'listening' ? 'Stop listening' : 'Speak a message'}><Mic size={17}/></button>}<span>{voiceState === 'listening' ? 'Listening · review text before sending' : voiceState === 'speaking' || voiceState === 'paused' ? speechPaused ? 'Speech paused' : 'Speaking response…' : settings.provider === 'foundation' ? 'Stored on this iPhone' : settings.provider === 'ollama' ? 'Sent to configured Ollama server' : 'Sent to selected cloud provider'}</span>{busy ? <button className="mobile-send-button stop" onClick={stop} aria-label="Stop generation"><Square size={15}/></button> : <button className="mobile-send-button" onClick={() => void send()} disabled={!draft.trim()} aria-label="Send message"><ArrowUp size={18}/></button>}</div></div>
+        <div className="mobile-composer"><input ref={imageInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple onChange={event => { const files = Array.from(event.target.files || []); void Promise.all(files.map(async file => { if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) throw new Error('Choose a JPG, PNG or WebP image smaller than 8 MB.'); const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error('Could not read image.')); reader.readAsDataURL(file) }); const comma = dataUrl.indexOf(','); return { name: file.name || 'Camera photo', mimeType: file.type, dataBase64: dataUrl.slice(comma + 1), preview: dataUrl } })).then(images => { setChatImages(old => [...old, ...images].slice(-4)); setError('') }).catch(cause => setError(String(cause))); event.currentTarget.value = '' }}/><textarea value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={tab === 'dot-chat' ? `Ask ${activeDot.name}…` : 'Ask anything…'} rows={2}/>{chatImages.length > 0 && <div className="chat-image-attachments">{chatImages.map((image, index) => <span key={`${image.name}-${index}`}><img src={image.preview} alt={image.name}/><button onClick={() => setChatImages(old => old.filter((_, i) => i !== index))} aria-label={`Remove ${image.name}`}><X size={12}/></button></span>)}</div>}<div className="mobile-composer-tools"><button onClick={() => imageInputRef.current?.click()} aria-label="Add image from Photos or camera"><ImagePlus size={16}/></button>{(voiceState === 'speaking' || voiceState === 'paused') ? <><button className="voice-live" onClick={() => speechPaused ? void resumeSpeaking() : void pauseSpeaking()} aria-label={speechPaused ? 'Resume speaking' : 'Pause speaking'}>{speechPaused ? <Play size={16}/> : <Pause size={16}/>}</button><button onClick={() => void stopSpeaking()} aria-label="Stop speaking"><CircleStop size={17}/></button></> : <button className={voiceState === 'listening' ? 'voice-live' : ''} onClick={() => void listen()} disabled={busy} aria-label={voiceState === 'listening' ? 'Stop listening' : 'Speak a message'}><Mic size={17}/></button>}<span>{chatImages.length ? `${chatImages.length} image${chatImages.length > 1 ? 's' : ''} attached · ${settings.provider === 'gemini' || settings.provider === 'openai' ? 'sent to selected provider' : 'select a vision-capable provider'}` : voiceState === 'listening' ? 'Listening · review text before sending' : voiceState === 'speaking' || voiceState === 'paused' ? speechPaused ? 'Speech paused' : 'Speaking response…' : settings.provider === 'foundation' ? 'Stored on this iPhone' : settings.provider === 'ollama' ? 'Sent to configured Ollama server' : 'Sent to selected cloud provider'}</span>{busy ? <button className="mobile-send-button stop" onClick={stop} aria-label="Stop generation"><Square size={15}/></button> : <button className="mobile-send-button" onClick={() => void send()} disabled={!draft.trim() && !chatImages.length} aria-label="Send message"><ArrowUp size={18}/></button>}</div></div>
       </section>}
       {tab === 'skydive' && <section className="mobile-page mobile-skydive-page"><div className="skydive-heading"><div><span className="mobile-eyebrow">JARVIS COLLABORATION</span><h1>Skydive</h1></div><span className={`skydive-state ${busy ? 'running' : ''}`}><i/>{busy ? 'IN PROGRESS' : 'READY'}</span></div><p className="mobile-lede">A focused team of Dots works through your task in sequence and shares real handoff results.</p>
         <div className="workflow-panel"><div className="workflow-panel-head"><span>AGENT WORKFLOW</span><small>{steps.length ? 'LIVE EXECUTION STATE' : 'ROSTER · IDLE'}</small></div><div className="workflow-map"><svg viewBox="0 0 320 236" preserveAspectRatio="none" aria-hidden="true"><path d="M160 115 L70 46 M160 115 L250 46 M160 115 L70 190 M160 115 L250 190"/><path className={busy ? 'flow-active' : ''} d="M160 115 L70 46 M160 115 L250 46 M160 115 L70 190 M160 115 L250 190"/></svg><div className={`workflow-core ${busy ? 'active' : ''}`}><span className="workflow-core-glyph">S</span><strong>SKYDIVE</strong><small>{busy ? 'COORDINATING' : steps.length ? 'TASK COMPLETE' : 'STANDING BY'}</small></div>{DOTS.slice(0,4).map((dot,index)=>{const step=steps.find(item=>item.dot===dot.id);const state=step?.state||'idle';return <div key={dot.id} className={`workflow-node node-${index} ${state}`} style={{'--dot-color':dot.color} as React.CSSProperties}><span>{dot.icon}</span><strong>{dot.name.replace(' Dot','')}</strong><small>{state==='running'?'Working':state==='done'?'Result ready':state==='queued'?'Queued':'Idle'}</small></div>})}</div><div className="workflow-caption"><i/>{busy?'Agent status follows the active local inference request.':steps.length?'Latest execution state':'No agents are running yet.'}</div></div>
@@ -400,6 +505,7 @@ export function IOSApp() {
         <div className="mobile-settings-group model-groups"><div className="mobile-settings-title">ON-DEVICE MODEL · AUTOMATIC SELECTION</div><button className={`mobile-toggle-row ${settings.selectionMode === 'automatic' ? 'on' : ''}`} onClick={() => setSettings(old => old.selectionMode === 'automatic' ? { ...old, selectionMode: 'manual' } : { ...old, selectionMode: 'automatic', provider: 'foundation' })}><Cpu size={18}/><span><strong>Automatic model selection</strong><small>{settings.selectionMode === 'automatic' ? 'Choose the compatible Apple system model when it is available.' : 'Manual provider preference is active.'}</small></span><i/></button><article className="ios-recommended-model"><div className="ios-recommendation-tag">{modelRecommendation?.recommended ? 'RECOMMENDED FOR THIS IPHONE' : 'BEST AVAILABLE ON-DEVICE OPTION'}</div><strong>{modelRecommendation?.name || 'Apple Foundation Models'}</strong><p>{modelRecommendation?.reason || 'Runtime compatibility is checked by the native iPhone app.'} {modelRecommendation?.storageDescription || 'iOS manages the system model; JARVIS does not bundle a downloadable model.'}</p><div className="ios-model-facts"><span>Model size<strong>{modelRecommendation?.sizeDescription || 'System-managed'}</strong></span><span>Memory<strong>{modelRecommendation?.memoryDescription || 'iOS-managed'}</strong></span><span>Performance<strong>{modelRecommendation?.performanceDescription || 'Not measured'}</strong></span></div><button className="mobile-secondary-action model-test-action" onClick={() => void initializeProvider()} disabled={providerStatus.initializing}><Activity size={16}/>{providerStatus.initializing ? 'Checking model…' : providerStatus.available ? 'Recheck on-device model' : 'Initialize / retry model'}<ChevronRight size={15}/></button></article><div className="ios-capability-list"><div className="mobile-settings-title">DEVICE CAPABILITIES</div><div className="mobile-setting"><span>Device identifier</span><strong>{providerStatus.capabilities?.deviceIdentifier || (providerStatus.capabilities?.nativeApp ? 'Unavailable' : 'Native iPhone required')}</strong></div><div className="mobile-setting"><span>iOS version</span><strong>{providerStatus.capabilities?.osVersion || 'Not reported'}</strong></div><div className="mobile-setting"><span>Installed memory</span><strong>{providerStatus.capabilities?.installedMemoryBytes ? `${Math.round(providerStatus.capabilities.installedMemoryBytes / 1024 ** 3)} GB` : 'Not reported'}</strong></div><div className="mobile-setting"><span>Free storage</span><strong>{providerStatus.capabilities?.availableStorageBytes ? `${(providerStatus.capabilities.availableStorageBytes / 1024 ** 3).toFixed(1)} GB` : 'Not reported'}</strong></div><div className="mobile-setting"><span>Metal device</span><strong>{providerStatus.capabilities?.metalDevice ?? 'Not reported'}</strong></div><div className="mobile-setting"><span>Foundation Models</span><strong className={providerStatus.available ? 'mobile-good' : ''}>{providerStatus.available ? 'Inference verified' : providerStatus.capabilities?.foundationReason || providerStatus.detail}</strong></div></div><div className="model-family-label"><span className="family-icon llama">∞</span><span><strong>llama.cpp · GGUF</strong><small>No native runtime or compatible downloaded model is bundled in this build.</small></span><ChevronRight size={15}/></div><div className="model-storage-line"><span>Model storage</span><strong>Apple model storage is managed by iOS; JARVIS has no verified downloadable model in this build.</strong></div><button className="mobile-secondary-action model-test-action" onClick={() => void testLocalModel()} disabled={providerStatus.initializing}><Activity size={16}/> Run real inference test <ChevronRight size={15}/></button>{modelTest && <p className="mobile-model-test-result">{modelTest}</p>}</div>
         <div className="mobile-settings-group"><div className="mobile-settings-title">VOICE</div><button className={`mobile-toggle-row ${settings.speakReplies ? 'on' : ''}`} onClick={() => setSettings(old => ({ ...old, speakReplies: !old.speakReplies }))}><Volume2 size={18}/><span><strong>Speak replies</strong><small>Use native speech output after a response.</small></span><i/></button><label className="mobile-select-row"><span>Recognition language</span><select value={settings.language} onChange={event => setSettings(old => ({ ...old, language: event.target.value }))}><option value="auto">Automatic · iPhone language</option><option value="en-US">English</option><option value="ru-RU">Русский</option><option value="hy-AM">Հայերեն</option></select></label><p className="mobile-info-note">Apple Speech uses the selected recognition locale. Automatic selects a supported locale from iPhone language preferences; it does not identify a language before transcription. Armenian availability and offline support depend on this iPhone.</p><div className="mobile-setting"><span>Apple Speech · Armenian</span><strong>{voiceCapabilities?.recognition.find(item => item.language === 'hy-AM')?.supported ? voiceCapabilities.recognition.find(item => item.language === 'hy-AM')?.available ? voiceCapabilities.recognition.find(item => item.language === 'hy-AM')?.onDevice ? 'Available · offline' : 'Online-only · not enabled by JARVIS' : 'Listed by iOS · currently unavailable' : voiceCapabilities ? 'Not listed on this iPhone' : 'Native iPhone required'}</strong></div><div className="mobile-setting"><span>Apple Speech · Russian</span><strong>{voiceCapabilities?.recognition.find(item => item.language === 'ru-RU')?.supported ? voiceCapabilities.recognition.find(item => item.language === 'ru-RU')?.available ? voiceCapabilities.recognition.find(item => item.language === 'ru-RU')?.onDevice ? 'Available · offline' : 'Online-only · not enabled by JARVIS' : 'Listed by iOS · currently unavailable' : voiceCapabilities ? 'Not listed on this iPhone' : 'Native iPhone required'}</strong></div><label className="mobile-select-row"><span>JARVIS voice · system voice</span><select value={settings.voiceIdentifier} onChange={event => setSettings(old => ({ ...old, voiceIdentifier: event.target.value }))}><option value="">Best available for reply language</option>{(voiceCapabilities?.voices || []).map(item => <option key={item.identifier} value={item.identifier}>{item.name} · {item.language} · {item.quality}</option>)}</select></label><label className="mobile-select-row"><span>Speaking speed · {settings.speechRate.toFixed(2)}</span><input type="range" min="0.38" max="0.58" step="0.01" value={settings.speechRate} onChange={event => setSettings(old => ({ ...old, speechRate: Number(event.target.value) }))}/></label><button className="mobile-secondary-action" onClick={() => void speak('Hello. This is a preview of the selected JARVIS voice.') }><Volume2 size={16}/> Preview selected voice <ChevronRight size={15}/></button>{voiceCapabilities?.voices.some(item => item.language.startsWith('hy')) ? <p className="mobile-info-note">This iPhone exposes an Armenian system voice. JARVIS selects a matching installed voice for Armenian text; voice quality varies by installed iOS voice.</p> : <p className="mobile-info-note">No Armenian system voice is currently exposed by iOS on this device. JARVIS cannot provide Armenian speech output through the current native voice engine.</p>}</div>
         <div className="mobile-settings-group appearance-group"><div className="mobile-settings-title">APPEARANCE · WALLPAPER</div><div className="theme-grid">{([['midnight','Deep Midnight'],['blue','Blue Future'],['violet','Violet Atmosphere'],['cyan','Cyan Glass'],['glass','Liquid Glass'],['minimal','Minimal Dark']] as [MobileTheme,string][]).map(([id,label])=><button key={id} className={`theme-choice theme-${id} ${settings.theme===id?'selected':''}`} onClick={() => setSettings(old => ({ ...old, theme: id }))}><span/><strong>{label}</strong></button>)}</div><p className="mobile-info-note">Theme selection is stored on this device. Reduced motion follows the system preference.</p></div>
+        <div className="mobile-settings-group"><div className="mobile-settings-title">ACCOUNT & SECURITY</div><button className="mobile-secondary-action" onClick={() => setShowAuth(true)}><ShieldCheck size={16}/> Open secure account center <ChevronRight size={15}/></button><p className="mobile-info-note">Sign in and account tools use Supabase when project credentials are configured.</p></div>
         <div className="mobile-settings-group"><div className="mobile-settings-title">LOCAL DATA</div><div className="mobile-setting"><span>Conversations on device</span><strong>{conversations.length}</strong></div><div className="mobile-setting"><span>Windows or desktop dependency</span><strong className="mobile-good">None for local AI</strong></div><button className="mobile-danger-action" onClick={() => { if (window.confirm('Delete all JARVIS conversations stored on this iPhone?')) { setConversations([]); setConversation(newConversation('chat')) } }}><Trash2 size={16}/> Delete local conversations</button></div>
       </section>}
     </main>

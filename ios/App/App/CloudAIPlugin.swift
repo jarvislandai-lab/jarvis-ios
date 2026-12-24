@@ -139,6 +139,15 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let model = call.getString("model"), !model.isEmpty,
               let prompt = call.getString("prompt"), !prompt.isEmpty else { call.reject("A model and prompt are required."); return }
         let system = call.getString("system") ?? "You are JARVIS, a helpful assistant."
+        let imageInputs = call.getArray("images", JSObject.self) ?? []
+        let images: [[String: String]] = imageInputs.compactMap { item in
+            guard let mimeType = item["mimeType"] as? String,
+                  ["image/jpeg", "image/png", "image/webp"].contains(mimeType),
+                  let data = item["dataBase64"] as? String,
+                  !data.isEmpty, data.count <= 14_000_000 else { return nil }
+            return ["mimeType": mimeType, "dataBase64": data]
+        }
+        if imageInputs.count != images.count { call.reject("An image is invalid or exceeds the supported size."); return }
         requests[conversationId]?.cancel()
         let task = Task {
             do {
@@ -148,7 +157,7 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
                     let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(safeModel):generateContent")!
                     result = try await request(url, provider: name, key: key, method: "POST", body: [
                         "systemInstruction": ["parts": [["text": system]]],
-                        "contents": [["role": "user", "parts": [["text": prompt]]]]
+                        "contents": [["role": "user", "parts": [["text": prompt]] + images.map { ["inlineData": ["mimeType": $0["mimeType"]!, "data": $0["dataBase64"]!]] }]]]
                     ])
                     let candidates = result["candidates"] as? [[String: Any]] ?? []
                     let content = candidates.first?["content"] as? [String: Any]
@@ -168,7 +177,7 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
                 let url = URL(string: "\(base)/chat/completions")!
                 result = try await request(url, provider: name, key: key, method: "POST", body: [
                     "model": model,
-                    "messages": [["role": "system", "content": system], ["role": "user", "content": prompt]]
+                    "messages": [["role": "system", "content": system], ["role": "user", "content": images.isEmpty ? prompt as Any : ([ ["type": "text", "text": prompt] ] + images.map { ["type": "image_url", "image_url": ["url": "data:\($0["mimeType"]!);base64,\($0["dataBase64"]!)"]] }) as Any]]
                 ])
                 let choices = result["choices"] as? [[String: Any]] ?? []
                 let message = choices.first?["message"] as? [String: Any]

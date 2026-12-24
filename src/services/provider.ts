@@ -14,7 +14,7 @@ type NativeCloud = {
   storeKey(input: { provider: CloudProviderId; key: string }): Promise<{ configured: boolean }>
   deleteKey(input: { provider: CloudProviderId }): Promise<{ configured: boolean }>
   listModels(input: { provider: CloudProviderId }): Promise<{ models: { id: string; name: string }[] }>
-  generate(input: { provider: CloudProviderId; model: string; conversationId: string; system: string; prompt: string }): Promise<{ text: string }>
+  generate(input: { provider: CloudProviderId; model: string; conversationId: string; system: string; prompt: string; images?: { mimeType: string; dataBase64: string }[] }): Promise<{ text: string }>
   cancel(input: { conversationId: string }): Promise<void>
 }
 const NativeCloudPlugin = registerPlugin<NativeCloud>('CloudAI')
@@ -117,11 +117,12 @@ export class CloudInferenceProvider implements InferenceProvider {
     if (!Capacitor.isNativePlatform()) throw new Error('Online provider requests require the native iOS app.')
     if (!await this.hasKey()) throw new Error(`Add a ${this.name} API key in Settings first.`)
     if (!input.model) throw new Error(`Select a ${this.name} model in Settings first.`)
+    if (input.images?.length && this.id !== 'openai' && this.id !== 'gemini') throw new Error(`${this.name} image input is not wired in this app. Choose a vision-capable OpenAI or Gemini model.`)
     if (input.signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError')
     const abort = () => { void this.cancel(input.conversationId) }
     input.signal?.addEventListener('abort', abort, { once: true })
     try {
-      const result = await NativeCloudPlugin.generate({ provider: this.id, model: input.model, conversationId: input.conversationId, system: input.system, prompt: input.prompt })
+      const result = await NativeCloudPlugin.generate({ provider: this.id, model: input.model, conversationId: input.conversationId, system: input.system, prompt: input.prompt, images: input.images })
       input.onText?.(result.text)
       return result.text
     } finally { input.signal?.removeEventListener('abort', abort) }
