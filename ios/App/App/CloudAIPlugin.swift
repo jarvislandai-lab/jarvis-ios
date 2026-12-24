@@ -155,10 +155,21 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
                 if name == "gemini" {
                     let safeModel = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? model
                     let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(safeModel):generateContent")!
-                    result = try await request(url, provider: name, key: key, method: "POST", body: [
+                    var parts: [[String: Any]] = [["text": prompt]]
+                    for image in images {
+                        guard let mimeType = image["mimeType"], let data = image["dataBase64"] else {
+                            call.reject("An image is invalid or missing its data.")
+                            return
+                        }
+                        let inlineData: [String: String] = ["mimeType": mimeType, "data": data]
+                        parts.append(["inlineData": inlineData])
+                    }
+                    let contents: [[String: Any]] = [["role": "user", "parts": parts]]
+                    let body: [String: Any] = [
                         "systemInstruction": ["parts": [["text": system]]],
-                        "contents": [["role": "user", "parts": [["text": prompt]] + images.map { ["inlineData": ["mimeType": $0["mimeType"]!, "data": $0["dataBase64"]!]] }]]]
-                    ])
+                        "contents": contents
+                    ]
+                    result = try await request(url, provider: name, key: key, method: "POST", body: body)
                     let candidates = result["candidates"] as? [[String: Any]] ?? []
                     let content = candidates.first?["content"] as? [String: Any]
                     let parts = content?["parts"] as? [[String: Any]] ?? []
