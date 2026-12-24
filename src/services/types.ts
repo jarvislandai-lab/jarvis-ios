@@ -1,6 +1,6 @@
 export type DotId = 'code' | 'research' | 'business' | 'security' | 'computer' | 'personal'
-export type ProviderId = 'foundation' | 'llama' | 'ollama' | 'openai' | 'gemini' | 'deepseek' | 'grok'
-export type CloudProviderId = Extract<ProviderId, 'openai' | 'gemini' | 'deepseek' | 'grok'>
+export type ProviderId = 'foundation' | 'llama' | 'ollama' | 'openai' | 'gemini' | 'claude' | 'deepseek' | 'grok'
+export type CloudProviderId = Extract<ProviderId, 'openai' | 'gemini' | 'claude' | 'deepseek' | 'grok'>
 export type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string; createdAt: number; dot?: DotId }
 export type Conversation = { id: string; title: string; dot: DotId | 'chat'; messages: ChatMessage[]; updatedAt: number }
 export type DeviceCapabilities = {

@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: MobileSettings = { provider: 'foundation', select
 export const CLOUD_PROVIDERS: { id: CloudProviderId; name: string; accent: string; url: string }[] = [
   { id: 'openai', name: 'OpenAI', accent: '#93d7c4', url: 'https://platform.openai.com/api-keys' },
   { id: 'gemini', name: 'Google Gemini', accent: '#91adff', url: 'https://aistudio.google.com/apikey' },
+  { id: 'claude', name: 'Claude · Anthropic', accent: '#e2b991', url: 'https://console.anthropic.com/settings/keys' },
   { id: 'deepseek', name: 'DeepSeek', accent: '#8fc7ff', url: 'https://platform.deepseek.com/api_keys' },
   { id: 'grok', name: 'Grok · xAI', accent: '#e3e3e3', url: 'https://console.x.ai/' },
 ]

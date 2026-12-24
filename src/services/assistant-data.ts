@@ -37,18 +37,21 @@ export function relevantMemories(memories: MemoryItem[], query: string, limit = 
 }
 
 export function parseReminder(text: string, now = new Date()): { title: string; dueAt: string } | undefined {
-  const match = text.trim().match(/^remind me (today|tomorrow|on \d{4}-\d{2}-\d{2})(?: at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?)? to (.+)$/i)
+  const match = text.trim().match(/^remind me (?:(today|tomorrow|on \d{4}-\d{2}-\d{2})(?: at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?|\s+at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?|at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+(today|tomorrow|on \d{4}-\d{2}-\d{2})) to (.+)$/i)
   if (!match) return undefined
-  const day = match[1].toLowerCase()
+  const day = (match[1] || match[11]).toLowerCase()
   const date = new Date(now)
   if (day === 'tomorrow') date.setDate(date.getDate() + 1)
   else if (day.startsWith('on ')) { const parsed = new Date(`${day.slice(3)}T00:00:00`); if (Number.isNaN(parsed.getTime())) return undefined; date.setFullYear(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()) }
-  let hour = Number(match[2] || 9), minute = Number(match[3] || 0)
-  if (match[4]?.toLowerCase() === 'pm' && hour < 12) hour += 12
-  if (match[4]?.toLowerCase() === 'am' && hour === 12) hour = 0
+  const hourText = match[2] || match[5] || match[8]
+  const minuteText = match[3] || match[6] || match[9]
+  const meridiem = match[4] || match[7] || match[10]
+  let hour = Number(hourText || 9), minute = Number(minuteText || 0)
+  if (meridiem?.toLowerCase() === 'pm' && hour < 12) hour += 12
+  if (meridiem?.toLowerCase() === 'am' && hour === 12) hour = 0
   if (hour > 23 || minute > 59) return undefined
   date.setHours(hour, minute, 0, 0)
-  return { title: match[5].trim(), dueAt: date.toISOString() }
+  return { title: match[12].trim(), dueAt: date.toISOString() }
 }
 
 export function searchKnowledge(documents: KnowledgeDocument[], query: string, limit = 6) {

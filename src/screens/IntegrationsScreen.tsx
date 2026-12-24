@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Activity, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronRight, CircleHelp, Cloud, Cpu, Layers3, Search, Server, ShieldCheck, Smartphone, Sparkles, Workflow } from 'lucide-react'
+import { Activity, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronRight, CircleHelp, Cloud, Cpu, Film, Layers3, Search, Server, ShieldCheck, Smartphone, Sparkles, Workflow } from 'lucide-react'
 import type { CloudProviderId, ProviderId, ProviderStatus } from '../services/types'
 import { CLOUD_PROVIDERS } from '../services/storage'
 
@@ -18,6 +18,8 @@ export function IntegrationsScreen(props: Props) {
     { id: 'knowledge', name: 'Knowledge Center', group: 'WORKSPACE', detail: `${props.documentCount} document${props.documentCount === 1 ? '' : 's'} imported locally · PDF, DOCX, TXT, Markdown`, state: props.documentCount ? 'LOCAL LIBRARY READY' : 'READY TO IMPORT', verified: true, local: true, icon: BookOpen, action: 'knowledge' },
     { id: 'phone', name: 'Phone Control', group: 'WORKSPACE', detail: 'Existing device actions and configured companion controls', state: 'OPEN CONTROLS', verified: false, local: true, icon: Smartphone, action: 'phone' },
     { id: 'calendar', name: 'Calendar', group: 'WORKSPACE', detail: 'EventKit calendar integration is not implemented in this build', state: 'NOT CONNECTED', verified: false, local: true, icon: CalendarDays, action: 'info' },
+    { id: 'mcp', name: 'MCP servers', group: 'WORKSPACE', detail: 'No MCP client transport or server is configured in this build. Tool discovery and execution are unavailable.', state: 'NOT CONNECTED', verified: false, local: true, icon: Workflow, action: 'info' },
+    { id: 'capcut', name: 'CapCut', group: 'WORKSPACE', detail: 'No CapCut MCP endpoint or supported editing connection is configured. JARVIS exposes no CapCut editing actions.', state: 'UNAVAILABLE', verified: false, local: false, icon: Film, action: 'info' },
   ]
   const connected = items.filter(item => item.verified && item.group === 'AI PROVIDERS').length
   const filtered = items.filter(item => {
@@ -29,7 +31,7 @@ export function IntegrationsScreen(props: Props) {
     if (item.action === 'models') props.onModels()
     else if (item.action === 'knowledge') props.onKnowledge()
     else if (item.action === 'phone') props.onPhone()
-    else setNotice('Calendar is not connected. Native EventKit permissions and event operations have not been implemented.')
+    else setNotice(item.detail)
   }
   return <section className="mobile-page integrations-page">
     <header className="integrations-head"><div className="integrations-brand"><span><Sparkles size={17}/></span><strong>AgentOS</strong></div><div className="integrations-head-actions"><button onClick={props.onModels} aria-label="Open provider settings"><Cpu size={15}/></button><button onClick={() => setNotice('Integration activity is shown from verified provider and local-library state.')} aria-label="About integration status"><CircleHelp size={15}/></button></div></header>

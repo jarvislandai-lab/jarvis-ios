@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, Brain, CalendarDays, Check, ChevronRight, CircleHelp, Clock3, FileText, ListTodo, Plus, Search, ShieldCheck, Sparkles, Trash2, Workflow as WorkflowIcon } from 'lucide-react'
 import { executeLocalWorkflow, newId, parseReminder, type AssistantNote, type AssistantTask, type MemoryItem, type Workflow } from '../services/assistant-data'
 import { importKnowledgeFile } from '../services/knowledge-import'
-import { scheduleReminder } from '../services/reminders'
+import { cancelReminder, scheduleReminder } from '../services/reminders'
 import type { KnowledgeDocument } from '../services/assistant-data'
 
 type Page = 'hub' | 'briefing' | 'tasks' | 'notes' | 'automation' | 'knowledge' | 'memory'
@@ -47,6 +47,18 @@ export function AssistantScreen(props: Props) {
     const nextDetail = window.prompt('Edit task details', task.detail)
     if (nextDetail === null) return
     props.setTasks(props.tasks.map(item => item.id === task.id ? { ...item, title: nextTitle.trim(), detail: nextDetail } : item))
+    if (task.dueAt && !task.completed) void scheduleReminder(task.id, nextTitle.trim(), task.dueAt).catch(cause => setNotice(`Task saved, but its notification was not updated: ${String(cause).replace(/^Error: /, '')}`))
+  }
+  const removeTask = async (task: AssistantTask) => {
+    try { await cancelReminder(task.id); props.setTasks(props.tasks.filter(item => item.id !== task.id)); setNotice('Task and any pending iOS notification were removed.') }
+    catch (cause) { setNotice(`Task could not be removed: ${String(cause).replace(/^Error: /, '')}`) }
+  }
+  const toggleTask = async (task: AssistantTask) => {
+    const completed = !task.completed
+    if (completed && task.dueAt) {
+      try { await cancelReminder(task.id) } catch (cause) { setNotice(`Task status could not be changed because its notification could not be cancelled: ${String(cause).replace(/^Error: /, '')}`); return }
+    }
+    props.setTasks(props.tasks.map(item => item.id === task.id ? { ...item, completed } : item))
   }
   const addMemory = () => { if (!body.trim()) return; props.setMemories([{ id: newId(), kind: memoryKind, text: body.trim(), createdAt: Date.now(), updatedAt: Date.now() }, ...props.memories]); setBody(''); setNotice('Memory saved. It can be reviewed or removed here.') }
   const createWorkflow = () => {
@@ -86,8 +98,8 @@ export function AssistantScreen(props: Props) {
     </>}
     {page === 'tasks' && <>
       <div className="assistant-form"><label>Task or reminder<input value={title} onChange={event => setTitle(event.target.value)} placeholder="Remind me tomorrow at 9 AM to call…"/></label><label>Details<textarea value={body} onChange={event => setBody(event.target.value)} placeholder="Add context or steps" rows={2}/></label><label>Category<input value={category} onChange={event => setCategory(event.target.value)} placeholder="Personal, work, health…"/></label><label>Subtasks<textarea value={subtasksDraft} onChange={event => setSubtasksDraft(event.target.value)} placeholder="One subtask per line" rows={2}/></label><div className="assistant-form-row"><label>Priority<select value={priority} onChange={event => setPriority(event.target.value as AssistantTask['priority'])}><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option><option value="critical">Critical</option></select></label><label>Due date<input type="datetime-local" value={dueAt} onChange={event => setDueAt(event.target.value)}/></label></div><button className="mobile-primary" onClick={addTask} disabled={!title.trim()}><Plus size={16}/> Save task locally</button></div>
-      <SectionTitle>OPEN TASKS · {openTasks.length}</SectionTitle>{openTasks.map(task => <TaskRow key={task.id} task={task} toggle={() => props.setTasks(props.tasks.map(item => item.id === task.id ? { ...item, completed: !item.completed } : item))} update={updated => props.setTasks(props.tasks.map(item => item.id === task.id ? updated : item))} edit={() => editTask(task)} remove={() => props.setTasks(props.tasks.filter(item => item.id !== task.id))}/>)}
-      <SectionTitle>COMPLETED · {props.tasks.filter(item => item.completed).length}</SectionTitle>{props.tasks.filter(item => item.completed).map(task => <TaskRow key={task.id} task={task} toggle={() => props.setTasks(props.tasks.map(item => item.id === task.id ? { ...item, completed: false } : item))} update={updated => props.setTasks(props.tasks.map(item => item.id === task.id ? updated : item))} edit={() => editTask(task)} remove={() => props.setTasks(props.tasks.filter(item => item.id !== task.id))}/>)}
+      <SectionTitle>OPEN TASKS · {openTasks.length}</SectionTitle>{openTasks.map(task => <TaskRow key={task.id} task={task} toggle={() => void toggleTask(task)} update={updated => props.setTasks(props.tasks.map(item => item.id === task.id ? updated : item))} edit={() => editTask(task)} remove={() => void removeTask(task)}/>)}
+      <SectionTitle>COMPLETED · {props.tasks.filter(item => item.completed).length}</SectionTitle>{props.tasks.filter(item => item.completed).map(task => <TaskRow key={task.id} task={task} toggle={() => void toggleTask(task)} update={updated => props.setTasks(props.tasks.map(item => item.id === task.id ? updated : item))} edit={() => editTask(task)} remove={() => void removeTask(task)}/>)}
       {notice && <Notice>{notice}</Notice>}<p className="assistant-boundary-note">Tasks persist locally. Scheduled reminders use private iOS notifications; delivery depends on notification permission and iOS settings.</p>
     </>}
     {page === 'notes' && <><div className="assistant-form"><label>Title<input value={title} onChange={event => setTitle(event.target.value)} placeholder="Note title"/></label><label>Note<textarea value={body} onChange={event => setBody(event.target.value)} placeholder="Write or dictate a note…" rows={4}/></label><button className="mobile-primary" onClick={addNote} disabled={!title.trim() || !body.trim()}><Plus size={16}/> Save note</button></div><label className="assistant-search"><Search size={16}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search notes"/></label>{props.notes.filter(note => `${note.title} ${note.body}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(note => <article className="assistant-data-card" key={note.id}><div><strong>{note.title}</strong><div className="assistant-card-actions"><button onClick={() => { const nextTitle = window.prompt('Edit note title', note.title); if (nextTitle === null) return; const nextBody = window.prompt('Edit note content', note.body); if (nextBody === null) return; props.setNotes(props.notes.map(item => item.id === note.id ? { ...item, title: nextTitle.trim() || item.title, body: nextBody, updatedAt: Date.now() } : item)) }} aria-label={`Edit ${note.title}`}>Edit</button><button onClick={() => props.setNotes(props.notes.filter(item => item.id !== note.id))} aria-label={`Delete ${note.title}`}><Trash2 size={15}/></button></div></div><p>{note.body}</p><small>{new Date(note.updatedAt).toLocaleString()}</small></article>)}</>}

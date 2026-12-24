@@ -25,6 +25,10 @@ test('reminder parser handles tomorrow with AM and PM without inventing notifica
   assert.equal(date.getHours(), 9)
   assert.equal(parseReminder('Remind me tomorrow to pay a bill', now)?.title, 'pay a bill')
   assert.equal(parseReminder('Remind me tomorrow at 27:90 to call someone', now), undefined)
+  const orderedTime = parseReminder('Remind me at 22:44 today to call my mom', now)
+  assert.equal(orderedTime?.title, 'call my mom')
+  assert.equal(new Date(orderedTime.dueAt).getHours(), 22)
+  assert.equal(new Date(orderedTime.dueAt).getMinutes(), 44)
 })
 
 test('document search returns exact source and page references for keyword matches', () => {

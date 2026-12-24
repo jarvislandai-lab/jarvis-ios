@@ -68,7 +68,7 @@ test('desktop browser never reports a native provider or remote model as local i
 })
 
 test('cloud providers require native iOS Keychain setup and never report a browser API key', async () => {
-  for (const id of ['openai', 'gemini', 'deepseek', 'grok']) {
+  for (const id of ['openai', 'gemini', 'claude', 'deepseek', 'grok']) {
     const status = await providers[id].status()
     assert.equal(status.available, false)
     assert.equal(status.onDevice, false)

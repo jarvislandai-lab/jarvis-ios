@@ -18,6 +18,9 @@ test('provider badges use real checks and workspace limitations are explicit', a
   assert.match(screen, /props\.cloudVerified === item\.id/)
   assert.match(screen, /props\.ollamaVerified/)
   assert.match(screen, /EventKit calendar integration is not implemented/)
+  assert.match(screen, /No MCP client transport or server is configured/)
+  assert.match(screen, /No CapCut MCP endpoint or supported editing connection is configured/)
+  assert.match(await read('src/services/storage.ts'), /name: 'Claude · Anthropic'/)
 })
 
 test('integration actions route to existing provider and workspace screens', async () => {

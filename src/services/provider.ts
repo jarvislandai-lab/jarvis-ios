@@ -117,7 +117,7 @@ export class CloudInferenceProvider implements InferenceProvider {
     if (!Capacitor.isNativePlatform()) throw new Error('Online provider requests require the native iOS app.')
     if (!await this.hasKey()) throw new Error(`Add a ${this.name} API key in Settings first.`)
     if (!input.model) throw new Error(`Select a ${this.name} model in Settings first.`)
-    if (input.images?.length && this.id !== 'openai' && this.id !== 'gemini') throw new Error(`${this.name} image input is not wired in this app. Choose a vision-capable OpenAI or Gemini model.`)
+    if (input.images?.length && !['openai', 'gemini', 'claude'].includes(this.id)) throw new Error(`${this.name} image input is not wired in this app. Choose a vision-capable OpenAI, Gemini, or Claude model.`)
     if (input.signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError')
     const abort = () => { void this.cancel(input.conversationId) }
     input.signal?.addEventListener('abort', abort, { once: true })
@@ -169,6 +169,7 @@ export const providers: Record<ProviderId, InferenceProvider> = {
   ollama: new OllamaServerProvider(),
   openai: new CloudInferenceProvider('openai', 'OpenAI'),
   gemini: new CloudInferenceProvider('gemini', 'Google Gemini'),
+  claude: new CloudInferenceProvider('claude', 'Claude · Anthropic'),
   deepseek: new CloudInferenceProvider('deepseek', 'DeepSeek'),
   grok: new CloudInferenceProvider('grok', 'Grok · xAI'),
 }

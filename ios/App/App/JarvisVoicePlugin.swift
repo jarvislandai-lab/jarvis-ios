@@ -183,6 +183,26 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
         return matching.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: language)
     }
 
+    /// Keep OCR output conservative: uncertain glyphs are marked instead of guessed.
+    private func makeTextRecognitionRequest() -> VNRecognizeTextRequest {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        request.automaticallyDetectsLanguage = true
+        let supported = (try? VNRecognizeTextRequest.supportedRecognitionLanguages(for: .accurate, revision: request.revision)) ?? []
+        let preferred = ["hy-AM", "ru-RU", "en-US"].filter { supported.contains($0) }
+        if !preferred.isEmpty { request.recognitionLanguages = preferred }
+        return request
+    }
+
+    private func recognizedLines(_ request: VNRecognizeTextRequest) -> String {
+        let lines = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }.map { observation -> String in
+            guard let candidate = observation.topCandidates(1).first, candidate.confidence >= 0.42 else { return "[unclear]" }
+            return candidate.string
+        }
+        return lines.joined(separator: "\n")
+    }
+
     @objc func pauseSpeaking(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             let paused = self.synthesizer.pauseSpeaking(at: .immediate)
@@ -296,11 +316,9 @@ extension JarvisVoicePlugin {
                     var text = ""
                     PHImageManager.default().requestImageDataAndOrientation(for: asset, options: request) { data, _, orientation, _ in
                         guard let data = data else { return }
-                        let recognize = VNRecognizeTextRequest()
-                        recognize.recognitionLevel = .accurate
-                        recognize.automaticallyDetectsLanguage = true
+                        let recognize = self.makeTextRecognitionRequest()
                         try? VNImageRequestHandler(data: data, orientation: orientation, options: [:]).perform([recognize])
-                        text = (recognize.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                        text = self.recognizedLines(recognize)
                     }
                     images.append(["created": asset.creationDate?.timeIntervalSince1970 ?? 0, "text": text])
                 }
@@ -318,13 +336,10 @@ extension JarvisVoicePlugin {
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            request.automaticallyDetectsLanguage = true
+            let request = self.makeTextRecognitionRequest()
             do {
                 try VNImageRequestHandler(data: data, options: [:]).perform([request])
-                let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                let text = self.recognizedLines(request)
                 DispatchQueue.main.async { call.resolve(["text": text]) }
             } catch {
                 DispatchQueue.main.async { call.reject("On-device text recognition failed.", "OCR_FAILED") }

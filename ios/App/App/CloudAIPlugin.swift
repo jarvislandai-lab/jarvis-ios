@@ -16,7 +16,7 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     private let service = "com.jarvisdots.mobile.cloud-provider"
-    private let providers: Set<String> = ["openai", "gemini", "deepseek", "grok"]
+    private let providers: Set<String> = ["openai", "gemini", "claude", "deepseek", "grok"]
     private var requests: [String: Task<Void, Never>] = [:]
 
     private func provider(_ call: CAPPluginCall) -> String? {
@@ -83,6 +83,10 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if provider == "gemini" { request.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
+        else if provider == "claude" {
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        }
         else { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -110,6 +114,7 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
                 let url: URL
                 switch name {
                 case "openai": url = URL(string: "https://api.openai.com/v1/models")!
+                case "claude": url = URL(string: "https://api.anthropic.com/v1/models")!
                 case "deepseek": url = URL(string: "https://api.deepseek.com/models")!
                 case "grok": url = URL(string: "https://api.x.ai/v1/models")!
                 default: url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models")!
@@ -124,7 +129,7 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
                 } else {
                     models = (result["data"] as? [[String: Any]] ?? []).compactMap { model in
                         guard let id = model["id"] as? String else { return nil }
-                        return ["id": id, "name": id]
+                        return ["id": id, "name": model["display_name"] as? String ?? id]
                     }
                 }
                 call.resolve(["models": models])
@@ -175,6 +180,25 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
                     let responseParts = content?["parts"] as? [[String: Any]] ?? []
                     let text = responseParts.compactMap { $0["text"] as? String }.joined()
                     guard !text.isEmpty else { throw NSError(domain: "JarvisCloudAI", code: 3, userInfo: [NSLocalizedDescriptionKey: "Gemini returned no text. Check the model and safety result."]) }
+                    self.requests.removeValue(forKey: conversationId)
+                    call.resolve(["text": text])
+                    return
+                }
+                if name == "claude" {
+                    var content: [[String: Any]] = [["type": "text", "text": prompt]]
+                    for image in images {
+                        guard let mimeType = image["mimeType"], let data = image["dataBase64"] else {
+                            call.reject("An image is invalid or missing its data.")
+                            return
+                        }
+                        content.append(["type": "image", "source": ["type": "base64", "media_type": mimeType, "data": data]])
+                    }
+                    let url = URL(string: "https://api.anthropic.com/v1/messages")!
+                    let body: [String: Any] = ["model": model, "max_tokens": 4096, "system": system, "messages": [["role": "user", "content": content]]]
+                    let result = try await request(url, provider: name, key: key, method: "POST", body: body)
+                    let contentBlocks = result["content"] as? [[String: Any]] ?? []
+                    let text = contentBlocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()
+                    guard !text.isEmpty else { throw NSError(domain: "JarvisCloudAI", code: 5, userInfo: [NSLocalizedDescriptionKey: "Claude returned no text. Check the selected model and response."]) }
                     self.requests.removeValue(forKey: conversationId)
                     call.resolve(["text": text])
                     return
