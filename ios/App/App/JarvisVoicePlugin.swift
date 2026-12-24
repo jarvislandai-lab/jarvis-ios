@@ -21,7 +21,8 @@ public class JarvisVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizer
         CAPPluginMethod(name: "voiceCapabilities", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openURL", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "findContact", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "readImages", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "readImages", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "recognizeText", returnType: CAPPluginReturnPromise)
     ]
 
     private let engine = AVAudioEngine()
@@ -304,6 +305,29 @@ extension JarvisVoicePlugin {
                     images.append(["created": asset.creationDate?.timeIntervalSince1970 ?? 0, "text": text])
                 }
                 call.resolve(["images": images])
+            }
+        }
+    }
+
+    @objc func recognizeText(_ call: CAPPluginCall) {
+        guard let encoded = call.getString("imageBase64"),
+              let data = Data(base64Encoded: encoded),
+              !data.isEmpty,
+              data.count <= 20 * 1024 * 1024 else {
+            call.reject("The image could not be read or is larger than the 20 MB OCR limit.", "OCR_INVALID_IMAGE")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            request.automaticallyDetectsLanguage = true
+            do {
+                try VNImageRequestHandler(data: data, options: [:]).perform([request])
+                let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                DispatchQueue.main.async { call.resolve(["text": text]) }
+            } catch {
+                DispatchQueue.main.async { call.reject("On-device text recognition failed.", "OCR_FAILED") }
             }
         }
     }
