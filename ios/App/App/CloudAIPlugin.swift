@@ -172,8 +172,8 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
                     result = try await request(url, provider: name, key: key, method: "POST", body: body)
                     let candidates = result["candidates"] as? [[String: Any]] ?? []
                     let content = candidates.first?["content"] as? [String: Any]
-                    let parts = content?["parts"] as? [[String: Any]] ?? []
-                    let text = parts.compactMap { $0["text"] as? String }.joined()
+                    let responseParts = content?["parts"] as? [[String: Any]] ?? []
+                    let text = responseParts.compactMap { $0["text"] as? String }.joined()
                     guard !text.isEmpty else { throw NSError(domain: "JarvisCloudAI", code: 3, userInfo: [NSLocalizedDescriptionKey: "Gemini returned no text. Check the model and safety result."]) }
                     self.requests.removeValue(forKey: conversationId)
                     call.resolve(["text": text])

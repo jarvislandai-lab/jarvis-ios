@@ -22,6 +22,7 @@
 		A71000000000000000000005 /* CloudAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000006 /* CloudAIPlugin.swift */; };
 		A71000000000000000000007 /* OllamaAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000008 /* OllamaAIPlugin.swift */; };
 		A71000000000000000000009 /* JarvisKeychainPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7100000000000000000000A /* JarvisKeychainPlugin.swift */; };
+		A7100000000000000000000B /* JarvisNotificationsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7100000000000000000000C /* JarvisNotificationsPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,6 +42,7 @@
 		A71000000000000000000006 /* CloudAIPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudAIPlugin.swift; sourceTree = "<group>"; };
 		A71000000000000000000008 /* OllamaAIPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OllamaAIPlugin.swift; sourceTree = "<group>"; };
 		A7100000000000000000000A /* JarvisKeychainPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisKeychainPlugin.swift; sourceTree = "<group>"; };
+		A7100000000000000000000C /* JarvisNotificationsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisNotificationsPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -84,6 +86,7 @@
 				A71000000000000000000006 /* CloudAIPlugin.swift */,
 				A71000000000000000000008 /* OllamaAIPlugin.swift */,
 				A7100000000000000000000A /* JarvisKeychainPlugin.swift */,
+				A7100000000000000000000C /* JarvisNotificationsPlugin.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
@@ -188,6 +191,7 @@
 				A71000000000000000000005 /* CloudAIPlugin.swift in Sources */,
 				A71000000000000000000007 /* OllamaAIPlugin.swift in Sources */,
 				A71000000000000000000009 /* JarvisKeychainPlugin.swift in Sources */,
+				A7100000000000000000000B /* JarvisNotificationsPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
