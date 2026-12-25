@@ -233,7 +233,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             await startGate.suspendUntilRegistered()
             guard let self else { return }
             do {
-                let result = try await self.runInference(prompt: prompt, conversationId: conversationId, cancellation: cancelFlag)
+                let result = try await self.runInference(prompt: prompt, conversationId: conversationId, mode: mode, cancellation: cancelFlag)
                 await MainActor.run { call.resolve(result) }
             } catch is CancellationError {
                 await MainActor.run { call.reject("Image generation was cancelled. No image was saved.", "CANCELLED") }
@@ -252,7 +252,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @available(iOS 16.2, *)
-    private func runInference(prompt: String, conversationId: String, cancellation: ImageCancellation) async throws -> [String: Any] {
+    private func runInference(prompt: String, conversationId: String, mode: String, cancellation: ImageCancellation) async throws -> [String: Any] {
         guard !cancellation.isCancelled else { throw CancellationError() }
         let availableMemory = os_proc_available_memory()
         guard availableMemory > 2_750_000_000 else { throw NSError(domain: "JarvisLocalImage", code: 1, userInfo: [NSLocalizedDescriptionKey: "Available memory is below the safe Core ML threshold."]) }
