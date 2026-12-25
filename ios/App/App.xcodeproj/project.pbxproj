@@ -23,6 +23,7 @@
 		A71000000000000000000007 /* OllamaAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71000000000000000000008 /* OllamaAIPlugin.swift */; };
 		A71000000000000000000009 /* JarvisKeychainPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7100000000000000000000A /* JarvisKeychainPlugin.swift */; };
 		A7100000000000000000000B /* JarvisNotificationsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7100000000000000000000C /* JarvisNotificationsPlugin.swift */; };
+		B22000000000000000000001 /* JarvisVideoPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B22000000000000000000002 /* JarvisVideoPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -43,6 +44,7 @@
 		A71000000000000000000008 /* OllamaAIPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OllamaAIPlugin.swift; sourceTree = "<group>"; };
 		A7100000000000000000000A /* JarvisKeychainPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisKeychainPlugin.swift; sourceTree = "<group>"; };
 		A7100000000000000000000C /* JarvisNotificationsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisNotificationsPlugin.swift; sourceTree = "<group>"; };
+		B22000000000000000000002 /* JarvisVideoPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisVideoPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -87,6 +89,7 @@
 				A71000000000000000000008 /* OllamaAIPlugin.swift */,
 				A7100000000000000000000A /* JarvisKeychainPlugin.swift */,
 				A7100000000000000000000C /* JarvisNotificationsPlugin.swift */,
+				B22000000000000000000002 /* JarvisVideoPlugin.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
@@ -192,6 +195,7 @@
 				A71000000000000000000007 /* OllamaAIPlugin.swift in Sources */,
 				A71000000000000000000009 /* JarvisKeychainPlugin.swift in Sources */,
 				A7100000000000000000000B /* JarvisNotificationsPlugin.swift in Sources */,
+				B22000000000000000000001 /* JarvisVideoPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

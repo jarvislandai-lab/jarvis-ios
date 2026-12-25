@@ -9,5 +9,7 @@ build/
 .vscode/
 .idea/
 coverage/
+__pycache__/
+*.py[cod]
 DerivedData/
 Pods/

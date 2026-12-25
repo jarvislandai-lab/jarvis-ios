@@ -20,9 +20,11 @@ const nativeStorage = {
   },
 }
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
-export const authRedirectUrl = Capacitor.isNativePlatform() ? 'com.jarvisdots.mobile://auth/callback' : `${location.origin}/auth/callback`
+const viteEnvironment = (import.meta as ImportMeta & { env?: ImportMetaEnv }).env
+const url = viteEnvironment?.VITE_SUPABASE_URL as string | undefined
+const anonKey = viteEnvironment?.VITE_SUPABASE_ANON_KEY as string | undefined
+const browserOrigin = typeof globalThis.location === 'undefined' ? 'http://localhost' : globalThis.location.origin
+export const authRedirectUrl = Capacitor.isNativePlatform() ? 'com.jarvisdots.mobile://auth/callback' : `${browserOrigin}/auth/callback`
 export const authConfigured = Boolean(url && anonKey)
 export const authClient: SupabaseClient | null = authConfigured ? createClient(url!, anonKey!, {
   auth: { storage: nativeStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },

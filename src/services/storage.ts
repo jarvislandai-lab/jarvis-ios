@@ -4,9 +4,9 @@ const CONVERSATIONS = 'jarvis.mobile.conversations.v1'
 const SETTINGS = 'jarvis.mobile.settings.v1'
 const SKYDIVE_HISTORY = 'jarvis.mobile.skydive.v1'
 export type MobileTheme = 'midnight' | 'blue' | 'violet' | 'cyan' | 'glass' | 'minimal'
-export type MobileSettings = { provider: ProviderId; selectedModel: string; selectionMode: 'automatic' | 'manual'; ollamaEndpoint: string; selectedDot: DotId; voiceEnabled: boolean; speakReplies: boolean; localOnly: boolean; language: string; voiceIdentifier: string; speechRate: number; theme: MobileTheme; userName: string }
+export type MobileSettings = { provider: ProviderId; selectedModel: string; selectionMode: 'automatic' | 'manual'; ollamaEndpoint: string; selectedDot: DotId; voiceEnabled: boolean; speakReplies: boolean; autonomousLearning: boolean; localOnly: boolean; language: string; voiceIdentifier: string; speechRate: number; theme: MobileTheme; userName: string }
 export type SkydiveRecord = { id: string; task: string; result: string; createdAt: number; steps: { dot: DotId; state: string }[] }
-export const DEFAULT_SETTINGS: MobileSettings = { provider: 'foundation', selectedModel: '', selectionMode: 'automatic', ollamaEndpoint: '', selectedDot: 'personal', voiceEnabled: false, speakReplies: false, localOnly: true, language: 'auto', voiceIdentifier: '', speechRate: 0.48, theme: 'midnight', userName: '' }
+export const DEFAULT_SETTINGS: MobileSettings = { provider: 'foundation', selectedModel: '', selectionMode: 'automatic', ollamaEndpoint: '', selectedDot: 'personal', voiceEnabled: false, speakReplies: false, autonomousLearning: false, localOnly: true, language: 'auto', voiceIdentifier: '', speechRate: 0.48, theme: 'midnight', userName: '' }
 
 export const CLOUD_PROVIDERS: { id: CloudProviderId; name: string; accent: string; url: string }[] = [
   { id: 'openai', name: 'OpenAI', accent: '#93d7c4', url: 'https://platform.openai.com/api-keys' },

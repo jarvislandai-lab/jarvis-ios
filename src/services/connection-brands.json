@@ -1,0 +1,22 @@
+[
+  {"category":"Productivity","slugs":["notion","todoist","obsidian","evernote","ticktick","clickup"]},
+  {"category":"Email","slugs":["gmail","protonmail","thunderbird","maildotcom","mailbox","mailgun","mailtrap"]},
+  {"category":"Calendar","slugs":["googlecalendar","protoncalendar","calendly","caldotcom","clockify"]},
+  {"category":"Cloud Storage","slugs":["icloud","googledrive","dropbox","box","nextcloud","protondrive","owncloud","googlecloudstorage"]},
+  {"category":"Documents","slugs":["googledocs","googlesheets","googleforms","libreoffice","libreofficewriter","libreofficecalc"]},
+  {"category":"Communication","slugs":["discord","telegram","signal","whatsapp","zoom","element","matrix","teamspeak","mattermost"]},
+  {"category":"Project Management","slugs":["jira","trello","asana","linear","basecamp","shortcut","redmine","openproject","plane"]},
+  {"category":"Development","slugs":["github","gitlab","bitbucket","docker","vercel","netlify","sentry","postman","sourcehut"]},
+  {"category":"Design","slugs":["figma","sketch","miro","framer","penpot","blender","inkscape","gimp","krita"]},
+  {"category":"Automation","slugs":["zapier","make","n8n","ifttt","homeassistant"]},
+  {"category":"CRM","slugs":["hubspot","zoho","zendesk","intercom","odoo"]},
+  {"category":"Finance","slugs":["stripe","paypal","quickbooks","xero","wise","coinbase","monero"]},
+  {"category":"Marketing","slugs":["mailchimp","brevo","semrush","buffer"]},
+  {"category":"Social Media","slugs":["instagram","facebook","x","pinterest","tiktok","reddit","mastodon","bluesky","threads"]},
+  {"category":"Research","slugs":["arxiv","wikipedia","zotero","mendeley","semanticscholar","medium"]},
+  {"category":"AI Services","slugs":["google","anthropic","perplexity","huggingface","ollama","deepseek"]},
+  {"category":"Smart Home","slugs":["philipshue","smartthings","ring","esphome","homebridge","tasmota","zigbee2mqtt"]},
+  {"category":"Media","slugs":["spotify","youtube","netflix","twitch","soundcloud","applepodcasts","tidal"]},
+  {"category":"File Management","slugs":["filezilla","7zip","syncthing","rclone","transmission"]},
+  {"category":"Other","slugs":["googlemaps","mapbox","firefox","brave","1password","bitwarden"]}
+]

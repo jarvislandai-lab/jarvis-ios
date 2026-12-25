@@ -2,10 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Camera, MediaType, MediaTypeSelection } from '@capacitor/camera'
 import { Directory, Filesystem } from '@capacitor/filesystem'
-import { Activity, ArrowUp, Bot, Home, Check, ChevronRight, CircleStop, Clock3, Copy, Cpu, FileText, ImagePlus, MessageCircle, Mic, Pause, Play, Plus, Plug, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
+import { Activity, ArrowUp, Bot, Home, Check, ChevronRight, CircleStop, Clock3, Copy, Cpu, FileText, Film, ImagePlus, MessageCircle, Mic, Pause, Play, Plus, Plug, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
 import { DOTS, type ChatMessage, type CloudProviderId, type Conversation, type DotId, type ProviderStatus } from './services/types'
 import { CLOUD_PROVIDERS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory, type MobileSettings, type MobileTheme, type SkydiveRecord } from './services/storage'
-import { providers } from './services/provider'
+import { providers, generateGeminiImage } from './services/provider'
+import { authClient } from './services/auth'
+import { getImageQuota, reserveImageGeneration, completeImageGeneration, releaseImageGeneration, currentImageUserId, type ImageQuota } from './services/image-quota'
+import { generateImageForConversation, ImageQuotaExceededError, ImageQuotaCommitError, ImagePersistenceError } from './services/image-generation'
+import { editNativeVideo, inspectNativeVideo, parseNativeVideoEditRequest, planNativeVideoEdit, type NativeVideoEditPlan } from './services/native-video'
+import { parseImageIntent } from './services/image-intents'
+import { deleteGeneratedImages, loadGeneratedImages, saveGeneratedImage, type GeneratedImage } from './services/generated-images'
 import { buildConversationContext, cleanTextForSpeech, conversationRouteFor, LANGUAGE_DIRECTIVE, transitionVoiceState } from './services/conversation'
 import { recommendModels } from './services/model-manager'
 import { runSkydive, type SkydiveStep } from './services/skydive'
@@ -20,20 +26,26 @@ import { AssistantScreen } from './screens/AssistantScreen'
 import { IntegrationsScreen } from './screens/IntegrationsScreen'
 import { AuthExperience } from './screens/AuthExperience'
 import { ResumeExportCard } from './screens/ResumeExportCard'
+import { GeneratedImageCard } from './screens/GeneratedImageCard'
+import { VideoStudioScreen } from './screens/VideoStudioScreen'
+import { LearningScreen } from './screens/LearningScreen'
 import { detectResumeLanguage, initialResumeDraft, isResumeRequest, parseResumeLanguage, resumeFieldAt, resumeQuestion, resumePrompt, resumeSystemPrompt, type ResumeDraft, type ResumeLanguage, RESUME_STORAGE_KEY } from './services/resume'
 import { loadDocuments, loadMemories, loadNotes, loadTasks, loadWorkflows, newId, parseReminder, relevantMemories, saveDocuments, saveMemories, saveNotes, saveTasks, saveWorkflows, searchKnowledge, type AssistantNote, type AssistantTask, type KnowledgeDocument, type MemoryItem, type Workflow } from './services/assistant-data'
 import { scheduleReminder } from './services/reminders'
 import { importKnowledgeFile, recognizeImageText } from './services/knowledge-import'
 import { imageProviderSupportsVision, MAX_HOME_ATTACHMENTS, MAX_HOME_IMAGE_BYTES } from './services/home-attachments'
+import { parseNavigationIntent } from './services/navigation-intents'
+import { approvedLearningInstruction, detectLearningFeedback, getLearningActorId, learningSkillForDot, proposeLearningStrategy, recordLearningOutcome, strategyForFeedback } from './services/learning'
 import { deleteAllConversationAttachments, deleteConversationAttachments, loadAllConversationAttachments, loadConversationAttachments, saveConversationAttachments, type ConversationAttachmentSet, type StoredConversationDocument, type StoredConversationImage, type StoredConversationVideo } from './services/conversation-attachments'
 import './ios-app.css'
 import './auth.css'
 import './resume.css'
 
-type Tab = 'home' | 'dots' | 'dot-chat' | 'skydive' | 'conversation' | 'assistant' | 'phone' | 'integrations' | 'settings'
+type Tab = 'home' | 'dots' | 'dot-chat' | 'skydive' | 'conversation' | 'assistant' | 'phone' | 'integrations' | 'video-studio' | 'learning' | 'settings'
 type ChatImage = { name: string; mimeType: string; dataBase64: string; preview: string; recognizedText?: string }
 type ChatFile = StoredConversationDocument
 type ChatVideo = StoredConversationVideo
+type PendingVideoPlan = { conversationId: string; videoId: string; sourceVideoIds?: string[]; plan: NativeVideoEditPlan }
 const makeMessage = (role: ChatMessage['role'], text: string, dot?: DotId): ChatMessage => ({ id: crypto.randomUUID(), role, text, createdAt: Date.now(), dot })
 
 export function IOSApp() {
@@ -59,6 +71,11 @@ export function IOSApp() {
   const documentInputRef = useRef<HTMLInputElement>(null)
   const [chatFiles, setChatFiles] = useState<ChatFile[]>([])
   const [chatVideos, setChatVideos] = useState<ChatVideo[]>([])
+  const [pendingVideoPlan, setPendingVideoPlan] = useState<PendingVideoPlan | null>(null)
+  const [generatedImages, setGeneratedImages] = useState<GeneratedImage[]>([])
+  const [imageQuota, setImageQuota] = useState<ImageQuota | null>(null)
+  const [imageQuotaMessage, setImageQuotaMessage] = useState('Checking image credits…')
+  const [imageUserId, setImageUserId] = useState<string | null>(null)
   const attachmentContext = useRef(new Map<string, ConversationAttachmentSet>())
   const attachmentLoadGeneration = useRef(0)
   useEffect(() => {
@@ -93,6 +110,8 @@ export function IOSApp() {
   const [ollamaModels, setOllamaModels] = useState<{ id: string; name: string; sizeBytes?: number }[]>([])
   const [ollamaNotice, setOllamaNotice] = useState('')
   const [ollamaVerified, setOllamaVerified] = useState(false)
+  const [integrationSearch, setIntegrationSearch] = useState('')
+  const [integrationStartView, setIntegrationStartView] = useState<'marketplace' | 'overview'>('marketplace')
   const [showSetup, setShowSetup] = useState(!localStorage.getItem('jarvis.mobile.setup.v1'))
   const abortRef = useRef<AbortController | null>(null)
   const messagesEnd = useRef<HTMLDivElement>(null)
@@ -122,6 +141,34 @@ export function IOSApp() {
     })).then(entries => setCloudConfigured(Object.fromEntries(entries) as Record<CloudProviderId, boolean>))
   }, [])
   useEffect(() => { saveConversations(conversations) }, [conversations])
+  useEffect(() => {
+    let active = true
+    const refresh = async () => {
+      if (!authClient) { if (active) { setImageUserId(null); setImageQuota(null); setImageQuotaMessage('Sign in to check image generations.') }; return }
+      try {
+        const { data, error: userError } = await authClient.auth.getUser()
+        if (userError || !data.user) { if (active) { setImageUserId(null); setImageQuota(null); setImageQuotaMessage('Sign in to check image generations.') }; return }
+        if (active) setImageUserId(data.user.id)
+        const quota = await getImageQuota()
+        if (active) { setImageQuota(quota); setImageQuotaMessage(`Image generations remaining: ${quota.remaining}`) }
+      } catch (cause) {
+        if (active) { setImageQuota(null); setImageQuotaMessage(cause instanceof Error ? cause.message : 'Image quota is unavailable.') }
+      }
+    }
+    void refresh()
+    const subscription = authClient?.auth.onAuthStateChange((_event, session) => {
+      setImageUserId(session?.user.id || null)
+      window.setTimeout(() => { void refresh() }, 0)
+    }).data.subscription
+    return () => { active = false; subscription?.unsubscribe() }
+  }, [])
+  useEffect(() => {
+    let active = true
+    setGeneratedImages([])
+    if (!imageUserId) return () => { active = false }
+    void loadGeneratedImages(conversation.id, imageUserId).then(images => { if (active) setGeneratedImages(images) }).catch(cause => { if (active) setError(`Generated image history could not be restored: ${cause instanceof Error ? cause.message : String(cause)}`) })
+    return () => { active = false }
+  }, [conversation.id, imageUserId])
   useEffect(() => { saveMemories(memories) }, [memories])
   useEffect(() => { saveTasks(tasks) }, [tasks])
   useEffect(() => { saveNotes(notes) }, [notes])
@@ -170,7 +217,7 @@ export function IOSApp() {
     const files = records.flatMap(record => (record.videos || []).flatMap(video => video.path ? [video.path] : []))
     const cleanup = await Promise.allSettled(files.map(path => Filesystem.deleteFile({ path })))
     await deleteAllConversationAttachments()
-    attachmentContext.current.clear(); setChatImages([]); setChatFiles([]); setChatVideos([]); setConversations([]); setConversation(newConversation('chat'))
+    attachmentContext.current.clear(); setChatImages([]); setChatFiles([]); setChatVideos([]); setGeneratedImages([]); if (imageUserId) await deleteGeneratedImages(undefined, imageUserId); setConversations([]); setConversation(newConversation('chat'))
     if (cleanup.some(result => result.status === 'rejected')) setError('Conversation records were deleted, but iOS could not remove one or more video files. You can try clearing local conversation data again.')
   }
   const removeHomeImage = async (index: number) => {
@@ -209,6 +256,22 @@ export function IOSApp() {
     }
     setChatVideos(old => old.filter((_, i) => i !== index))
   }
+  const reorderConversationVideo = async (videoId: string, direction: -1 | 1) => {
+    const stored = attachmentContext.current.get(conversation.id)
+    const clips = stored?.videos || chatVideos
+    const from = clips.findIndex(item => item.id === videoId)
+    const to = from + direction
+    if (from < 0 || to < 0 || to >= clips.length) return
+    const nextVideos = [...clips]
+    ;[nextVideos[from], nextVideos[to]] = [nextVideos[to], nextVideos[from]]
+    if (stored) {
+      const next = { ...stored, videos: nextVideos, pendingVideoPlan: undefined, savedAt: Date.now() }
+      try { await saveConversationAttachments(next); attachmentContext.current.set(conversation.id, next) }
+      catch (cause) { setError(`Could not reorder the saved clips: ${cause instanceof Error ? cause.message : String(cause)}`); return }
+    }
+    setPendingVideoPlan(current => current?.conversationId === conversation.id ? null : current)
+    setChatVideos(nextVideos)
+  }
   const hydrateConversationAttachments = async (conversationId: string) => {
     const generation = ++attachmentLoadGeneration.current
     setChatImages([]); setChatFiles([]); setChatVideos([])
@@ -218,10 +281,12 @@ export function IOSApp() {
       if (generation !== attachmentLoadGeneration.current) return
       if (!saved) {
         attachmentContext.current.delete(conversationId)
+        setPendingVideoPlan(current => current?.conversationId === conversationId ? null : current)
         setChatImages([]); setChatFiles([]); setChatVideos([])
         return
       }
       attachmentContext.current.set(conversationId, saved)
+      setPendingVideoPlan(saved.pendingVideoPlan ? { conversationId, videoId: saved.pendingVideoPlan.videoId, sourceVideoIds: saved.pendingVideoPlan.sourceVideoIds, plan: saved.pendingVideoPlan } : null)
       setChatImages(saved.images.map(image => ({ ...image, preview: `data:${image.mimeType};base64,${image.dataBase64}` })))
       setChatFiles(saved.documents)
       setChatVideos(saved.videos || [])
@@ -341,8 +406,133 @@ export function IOSApp() {
 
   const send = async (text = draft, regenerate = false, live = false, onLive?: (text: string) => void, base: Conversation = conversation, attachments: ChatImage[] = chatImages, attachedDocuments: ChatFile[] = chatFiles) => {
     const textPrompt = text.trim() || (attachments.length || attachedDocuments.length ? 'Please analyze the attached image(s) and document(s).' : '')
-    const prompt = chatVideos.length ? `${textPrompt || 'Please review the selected video clips.'}\n\nSelected video attachments: ${chatVideos.map(video => `${video.name} (${video.mimeType}, ${video.duration ? `${Math.round(video.duration)} seconds` : 'duration unavailable'})`).join('; ')}. This app can preserve and preview these videos, but it cannot send video frames to the selected AI provider or edit/render video in this build. Do not claim to have analyzed or edited them.` : textPrompt
+    const currentVideoSet = attachmentContext.current.get(base.id)?.videos || (base.id === conversation.id ? chatVideos : [])
+    const prompt = currentVideoSet.length ? `${textPrompt || 'Please review the selected video clips.'}\n\nSelected video attachments: ${currentVideoSet.map(video => `${video.name} (${video.mimeType}, ${video.duration ? `${Math.round(video.duration)} seconds` : 'duration unavailable'})`).join('; ')}. Video analysis is unavailable unless JARVIS explicitly renders a supported native iOS edit.` : textPrompt
     if (!prompt || busy || activity) return
+    const pending = pendingVideoPlan?.conversationId === base.id ? pendingVideoPlan : null
+    if (pending && /^(?:yes|approve|approved|do it|render|go ahead|հաստատում եմ|կատարիր|да|подтверждаю|делай)(?:[.!\s]*)$/iu.test(textPrompt)) {
+      const sourceIds = pending.sourceVideoIds || [pending.videoId]
+      const sources = sourceIds.map(id => currentVideoSet.find(item => item.id === id)).filter((item): item is ChatVideo => !!item)
+      const source = sources[0]
+      const userMessage = makeMessage('user', textPrompt)
+      const inProgress = { ...base, messages: [...base.messages, userMessage, makeMessage('assistant', `Approved. ${pending.plan.summary} Rendering a separate MP4 on this iPhone…`)], updatedAt: Date.now() }
+      persistConversation(inProgress); setDraft(''); setBusy(true); setError(''); setActivity('Rendering video locally on iPhone')
+      const controller = new AbortController(); abortRef.current = controller
+      const renderStartedAt = Date.now()
+      try {
+        if (!source || sources.length !== sourceIds.length) throw new Error('One or more source clips are no longer attached to this conversation.')
+        const sourceUrls: string[] = []
+        for (const clip of sources) {
+          let localUrl = clip.path || ''
+          if (!localUrl.startsWith('file://')) {
+            if (!clip.dataBase64) throw new Error(`${clip.name} has no iPhone local file. Re-import it from Files or Photos.`)
+            const safeName = `${clip.id}.${clip.mimeType === 'video/quicktime' ? 'mov' : 'mp4'}`
+            localUrl = (await Filesystem.writeFile({ path: `jarvis-video-studio/sources/${base.id}/${safeName}`, directory: Directory.Data, data: clip.dataBase64, recursive: true })).uri
+          }
+          sourceUrls.push(localUrl)
+        }
+        const result = await editNativeVideo(sourceUrls[0], base.id, pending.plan, controller.signal, (progress, status) => setActivity(status === 'verifying' ? 'Verifying the exported MP4' : `Rendering video locally on iPhone · ${Math.round(progress * 100)}%`), sourceUrls)
+        if (settings.autonomousLearning) {
+          const learningActor = await getLearningActorId()
+          await recordLearningOutcome({ userId: learningActor, skill: 'video', success: true, durationMs: Date.now() - renderStartedAt, strategyId: pending.plan.operation })
+        }
+        const output: ChatVideo = { id: newId(), name: `JARVIS ${pending.plan.operation} edit.mp4`, mimeType: 'video/mp4', bytes: result.bytes, duration: result.duration, path: result.uri }
+        const savedSet = attachmentContext.current.get(base.id) || { conversationId: base.id, images: [], documents: [], videos: currentVideoSet, savedAt: Date.now() }
+        const nextVideos = [...(savedSet.videos || []), output]
+        const nextSet = { ...savedSet, videos: nextVideos, pendingVideoPlan: undefined, savedAt: Date.now() }
+        try { await saveConversationAttachments(nextSet) }
+        catch (storageError) { try { await Filesystem.deleteFile({ path: result.uri }) } catch { /* preserve the original save error; output is not registered in this conversation */ }; throw storageError }
+        attachmentContext.current.set(base.id, nextSet)
+        if (base.id === conversation.id) setChatVideos(nextVideos)
+        const answer = `Export verified: ${output.name} (${(output.bytes / 1024 / 1024).toFixed(1)} MB, ${result.duration.toFixed(1)} seconds). The source video was preserved. You can play this result in the conversation and request another edit.`
+        persistConversation({ ...inProgress, messages: [...inProgress.messages.slice(0, -1), makeMessage('assistant', `${answer}\n${output.name}`)], updatedAt: Date.now() })
+        setPendingVideoPlan(null)
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : 'The iPhone video exporter failed.'
+        if (!controller.signal.aborted && settings.autonomousLearning) void getLearningActorId().then(userId => recordLearningOutcome({ userId, skill: 'video', success: false, durationMs: Date.now() - renderStartedAt, strategyId: pending.plan.operation })).catch(() => {})
+        if (!controller.signal.aborted) {
+          const failed = { ...inProgress, messages: [...inProgress.messages.slice(0, -1), makeMessage('assistant', `The video was not exported: ${message}`)], updatedAt: Date.now() }
+          persistConversation(failed); setError(message)
+        }
+      } finally { if (abortRef.current === controller) abortRef.current = null; setBusy(false); setActivity('') }
+      return
+    }
+    if (pending && /\b(?:cancel|never mind|stop)\b/i.test(textPrompt)) {
+      setPendingVideoPlan(null)
+      const saved = attachmentContext.current.get(base.id)
+      if (saved) { const cleared = { ...saved, pendingVideoPlan: undefined, savedAt: Date.now() }; attachmentContext.current.set(base.id, cleared); void saveConversationAttachments(cleared).catch(() => {}) }
+      persistConversation({ ...base, messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', 'The proposed video edit was cancelled. No export was started.')], updatedAt: Date.now() })
+      setDraft(''); return
+    }
+    const editPlan = !regenerate && !live ? parseNativeVideoEditRequest(textPrompt) : undefined
+    const videoEditIntent = !regenerate && !live && /\b(?:video|clip|footage)\b.*\b(?:edit|make|turn|convert|trim|cut|speed|bright|dark|black|white|sepia|cinematic|blur|sharpen|contrast|saturat|vignette)\b|\b(?:edit|make|turn|convert|trim|cut|speed|bright|dark|black|white|sepia|cinematic|blur|sharpen|contrast|saturat|vignette)\b.*\b(?:video|clip|footage|it)\b/iu.test(textPrompt)
+    if ((editPlan || videoEditIntent) && !currentVideoSet.length) {
+      const response = 'Attach a video to this conversation first. JARVIS will show the supported edit plan and wait for approval before rendering.'
+      persistConversation({ ...base, title: base.messages.length ? base.title : textPrompt.slice(0, 48), messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', response)], updatedAt: Date.now() }); setDraft(''); return
+    }
+    if (currentVideoSet.length && (editPlan || videoEditIntent)) {
+      if (!Capacitor.isNativePlatform()) {
+        persistConversation({ ...base, messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', 'This video edit requires the native JARVIS iPhone app. The browser build cannot render video.')], updatedAt: Date.now() }); setDraft(''); return
+      }
+      const selected = currentVideoSet.at(-1)!
+      const userMessage = makeMessage('user', textPrompt)
+      const withRequest = { ...base, title: base.messages.length ? base.title : textPrompt.slice(0, 48), messages: [...base.messages, userMessage], updatedAt: Date.now() }
+      persistConversation(withRequest); setDraft(''); setBusy(true); setError('')
+      const controller = new AbortController(); abortRef.current = controller
+      try {
+        let sourceUrl = selected.path || ''
+        if (!sourceUrl.startsWith('file://')) {
+          if (!selected.dataBase64) throw new Error('This video attachment has no iPhone local file. Re-import it from Files or Photos.')
+          const safeName = `${selected.id}.${selected.mimeType === 'video/quicktime' ? 'mov' : 'mp4'}`
+          sourceUrl = (await Filesystem.writeFile({ path: `jarvis-video-studio/sources/${base.id}/${safeName}`, directory: Directory.Data, data: selected.dataBase64, recursive: true })).uri
+        }
+        setActivity('Inspecting video metadata')
+        const wantsMerge = /\b(?:merge|combine|join)\b/iu.test(textPrompt) && currentVideoSet.length > 1
+        const metadata = wantsMerge ? await Promise.all(currentVideoSet.map(async clip => {
+          let url = clip.path || ''
+          if (!url.startsWith('file://')) {
+            if (!clip.dataBase64) throw new Error(`${clip.name} has no iPhone local file. Re-import it from Files or Photos.`)
+            const safeName = `${clip.id}.${clip.mimeType === 'video/quicktime' ? 'mov' : 'mp4'}`
+            url = (await Filesystem.writeFile({ path: `jarvis-video-studio/sources/${base.id}/${safeName}`, directory: Directory.Data, data: clip.dataBase64, recursive: true })).uri
+          }
+          return inspectNativeVideo(url)
+        })) : await inspectNativeVideo(sourceUrl)
+        const plan = activeProviderReady
+          ? await planNativeVideoEdit({
+              userRequest: textPrompt,
+              metadata,
+              context: buildConversationContext(base.messages, 'JARVIS Video Editor'),
+              signal: controller.signal,
+              generate: async request => provider.generate({ conversationId: `${base.id}-video-plan`, model: settings.selectedModel || undefined, system: request.system, prompt: request.prompt, signal: request.signal }),
+            })
+          : editPlan
+        if (!plan) throw new Error('The selected AI provider is unavailable and this request is not one of the built-in video edits. Connect a provider or choose a supported filter, trim, or speed edit.')
+        if (controller.signal.aborted) throw new DOMException('Video planning cancelled', 'AbortError')
+        const details = Array.isArray(metadata) ? metadata.map((item, index) => `${currentVideoSet[index].name}: ${item.width}×${item.height}, ${item.duration.toFixed(1)} seconds${item.hasAudio ? ', audio' : ''}`).join('\n') : `${selected.name}: ${metadata.width}×${metadata.height}, ${metadata.duration.toFixed(1)} seconds${metadata.hasAudio ? ', audio' : ''}`
+        const sourceVideoIds = plan.operation === 'merge' ? currentVideoSet.map(item => item.id) : [selected.id]
+        if (plan.operation === 'merge' && sourceVideoIds.length < 2) throw new Error('Merge requires at least two clips in this conversation.')
+        const planMessage = `${activeProviderReady ? 'AI-proposed edit' : 'Built-in edit'}: ${plan.summary}\nSources, in timeline order:\n${details}\nThis creates a separate MP4 and keeps each source unchanged. Reply “approve” to render, or “cancel” to discard this plan.`
+        const savedSet = attachmentContext.current.get(base.id)
+        if (savedSet) {
+          const planned = { ...savedSet, pendingVideoPlan: { videoId: selected.id, sourceVideoIds, ...plan }, savedAt: Date.now() }
+          await saveConversationAttachments(planned)
+          attachmentContext.current.set(base.id, planned)
+        }
+        setPendingVideoPlan({ conversationId: base.id, videoId: selected.id, sourceVideoIds, plan })
+        persistConversation({ ...withRequest, messages: [...withRequest.messages, makeMessage('assistant', planMessage)], updatedAt: Date.now() })
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          const reason = cause instanceof Error ? cause.message : 'The video edit plan could not be validated.'
+          persistConversation({ ...withRequest, messages: [...withRequest.messages, makeMessage('assistant', `I could not prepare a safe iPhone edit plan: ${reason} No export was started.`)], updatedAt: Date.now() })
+          setError(reason)
+        }
+      } finally { if (abortRef.current === controller) { abortRef.current = null; setBusy(false); setActivity('') } }
+      return
+    }
+    if (currentVideoSet.length && /\b(?:subtitle|subtitles|transcribe|silence|silent parts|music|montage|merge|combine|transition|watermark|title|text overlay|tiktok|shorts|highlight)\b/i.test(textPrompt)) {
+      const response = 'That edit is not registered in the current iPhone video engine. This iOS build supports metadata inspection, trim, speed, and registered Core Image filters. No export was started.'
+      persistConversation({ ...base, messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', response)], updatedAt: Date.now() }); setDraft(''); return
+    }
     const parsedReminder = !regenerate && !live ? parseReminder(prompt) : undefined
     const reminderIntent = !regenerate && !live && /^(?:please\s+)?remind me\b/i.test(prompt)
     if (reminderIntent && !parsedReminder) {
@@ -394,6 +584,73 @@ export function IOSApp() {
       } catch (cause) { setError(`Attachments were not sent because local persistence failed: ${cause instanceof Error ? cause.message : String(cause)}`); return }
       finally { setActivity('') }
     }
+    const imageIntent = !regenerate && !live ? parseImageIntent(textPrompt, requestImages.length > 0 || generatedImages.some(image => image.conversationId === base.id && image.userId === imageUserId)) : null
+    if (imageIntent) {
+      let sourceGenerated = generatedImages.filter(image => image.conversationId === base.id && image.userId === imageUserId)
+      let userId: string
+      try { userId = await currentImageUserId() }
+      catch (cause) {
+        const reason = cause instanceof Error ? cause.message : 'Sign in to generate images.'
+        setError(reason)
+        return
+      }
+      const referenceFollowup = imageIntent === 'edit' || /\b(?:variation|similar|based on|previous image|this image)\b/i.test(textPrompt)
+      if (referenceFollowup && requestImages.length === 0 && sourceGenerated.length === 0) {
+        try { sourceGenerated = await loadGeneratedImages(base.id, userId) } catch { sourceGenerated = [] }
+      }
+      const references = requestImages.length ? requestImages.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 })) : referenceFollowup && sourceGenerated.length ? sourceGenerated.slice(-1).map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 })) : []
+      if (imageIntent === 'edit' && references.length === 0) {
+        const userMessage = makeMessage('user', textPrompt)
+        const reply = makeMessage('assistant', 'Attach an image or generate one in this conversation first, then describe the edit you want.')
+        persistConversation({ ...base, title: base.messages.length ? base.title : textPrompt.slice(0, 48), messages: [...base.messages, userMessage, reply], updatedAt: Date.now() })
+        setDraft('')
+        return
+      }
+      if (references.length > 4) { setError('Image generation supports up to four reference images at a time.'); return }
+      const userMessage = makeMessage('user', textPrompt, base.dot === 'chat' ? undefined : base.dot)
+      const placeholder = makeMessage('assistant', '', base.dot === 'chat' ? undefined : base.dot)
+      const pending = { ...base, title: base.messages.length ? base.title : textPrompt.slice(0, 48), messages: [...base.messages, userMessage, placeholder], updatedAt: Date.now() }
+      persistConversation(pending); setDraft(''); setBusy(true); setError('')
+      const controller = new AbortController(); abortRef.current = controller
+      const generationPrompt = imageIntent === 'edit' ? `Edit the supplied reference image using this instruction. Preserve the subject and composition unless the instruction asks to change them. Make only the requested changes. Instruction: ${textPrompt}` : textPrompt
+      const saveImage = async (image: GeneratedImage) => {
+        await saveGeneratedImage(image)
+        setGeneratedImages(old => [...old.filter(item => item.id !== image.id), image])
+      }
+      const persistImageAnswer = (image: GeneratedImage, text: string) => {
+        const answer = { ...placeholder, text, generatedImageIds: [image.id] }
+        persistConversation({ ...pending, messages: [...base.messages, userMessage, answer], updatedAt: Date.now() })
+      }
+      try {
+        const result = await generateImageForConversation({ prompt: generationPrompt, references, conversationId: base.id, userId, messageId: placeholder.id, signal: controller.signal }, {
+          reserve: async () => {
+            const reserved = await reserveImageGeneration()
+            setImageQuota(reserved.quota); setImageQuotaMessage(`Image generations remaining: ${reserved.quota.remaining}`)
+            return { allowed: reserved.allowed, reservationId: reserved.reservationId, quota: reserved.quota }
+          },
+          generate: input => generateGeminiImage(input),
+          complete: async id => { const quota = await completeImageGeneration(id); setImageQuota(quota); setImageQuotaMessage(`Image generations remaining: ${quota.remaining}`); return quota },
+          release: async id => { await releaseImageGeneration(id); const quota = await getImageQuota(); setImageQuota(quota); setImageQuotaMessage(`Image generations remaining: ${quota.remaining}`) },
+          save: saveImage,
+          onStatus: stage => setActivity(stage === 'checking_quota' ? 'Checking secure image credits' : stage === 'generating' ? 'Generating an original image with Gemini' : stage === 'recording_credit' ? 'Recording the image credit securely' : 'Saving the image in this conversation'),
+        })
+        persistImageAnswer(result.image, result.image.text?.trim() || 'Here is the image generated for this conversation.')
+        if (settings.speakReplies) await speak(result.image.text?.trim() || 'Your image is ready.')
+      } catch (cause) {
+        if (cause instanceof ImageQuotaCommitError || cause instanceof ImagePersistenceError) {
+          setGeneratedImages(old => [...old.filter(item => item.id !== cause.image.id), cause.image])
+          persistImageAnswer(cause.image, cause instanceof ImageQuotaCommitError ? 'The image was generated, but Supabase could not confirm the quota update. The request reservation remains protected and will expire if it was not committed.' : 'The image was generated and counted, but local storage could not save it. Download it before leaving this conversation.')
+          setError(cause.message)
+        } else {
+          const message = cause instanceof Error ? cause.message : 'Image generation failed.'
+          const reply = { ...placeholder, text: cause instanceof ImageQuotaExceededError ? 'You have used all 3 image generations available for your account.' : controller.signal.aborted ? 'Image generation was cancelled. No credit was used.' : message }
+          persistConversation({ ...pending, messages: [...base.messages, userMessage, reply], updatedAt: Date.now() })
+          setError(cause instanceof ImageQuotaExceededError ? reply.text : controller.signal.aborted ? '' : message)
+        }
+        try { const quota = await getImageQuota(); setImageQuota(quota); setImageQuotaMessage(`Image generations remaining: ${quota.remaining}`) } catch { /* keep the last verified quota visible */ }
+      } finally { if (abortRef.current === controller) { setBusy(false); setActivity(''); abortRef.current = null } }
+      return
+    }
     const requestDot = base.dot === 'chat' ? undefined : DOTS.find(dot => dot.id === base.dot)
     const activeResume = resumeDraft?.conversationId === base.id && resumeDraft.stage !== 'ready'
     if (!regenerate && !live && base.dot === 'chat' && requestImages.length === 0 && (activeResume || isResumeRequest(prompt))) { await handleResumeTurn(prompt, base); return }
@@ -422,6 +679,40 @@ export function IOSApp() {
     const current = { ...base, dot: base.dot, title: baseMessages.length ? base.title : prompt.slice(0, 48), messages: regenerate && existingUser ? baseMessages : [...baseMessages, userMessage], updatedAt: Date.now() }
     persistConversation(current); if (!regenerate) setDraft(''); setBusy(true)
     const controller = new AbortController(); abortRef.current = controller
+    const feedback = !regenerate && !live ? detectLearningFeedback(textPrompt) : undefined
+    if (feedback) {
+      try {
+        const actorId = await getLearningActorId()
+        const skill = learningSkillForDot(base.dot)
+        await recordLearningOutcome({ userId: actorId, skill, success: feedback === 'positive', feedback, strategyId: 'baseline' })
+        const suggested = strategyForFeedback(feedback)
+        const proposal = suggested ? await proposeLearningStrategy(actorId, skill, suggested, 'feedback') : undefined
+        const response = proposal ? `I recorded that feedback for ${skill.replaceAll('-', ' ')}. I prepared strategy version ${proposal.version} (${suggested!.replaceAll('_', ' ')}). Review and approve it in Settings → Learning & improvement before it changes future responses.` : 'I recorded your feedback as a measured outcome for this skill. You can review it in Settings → Learning & improvement.'
+        persistConversation({ ...current, messages: [...current.messages, makeMessage('assistant', response)], updatedAt: Date.now() })
+      } catch (cause) { setError(`Feedback was not recorded: ${cause instanceof Error ? cause.message : String(cause)}`) }
+      finally { setBusy(false); setActivity(''); abortRef.current = null }
+      return
+    }
+    const navigationIntent = !regenerate && !live ? parseNavigationIntent(prompt) : undefined
+    if (navigationIntent) {
+      let reply = ''
+      if (navigationIntent.kind === 'actions') reply = 'Available JARVIS actions:\n• Open a supported iPhone app (Computer Control Dot; iOS confirmation may be required).\n• Create a one-time reminder with a date and time (Personal Assistant; iOS notifications required).\n• Search imported local documents and notes (Research Dot).\n• Run a multi-Dot analysis (Skydive; uses your selected AI provider).\n• Open account, provider, privacy, and voice settings (JARVIS).\nVideo rendering, general file automation, and live security scans are not available in this build.'
+      else if (navigationIntent.kind === 'dot') reply = `Opening ${DOTS.find(item => item.id === navigationIntent.dot)?.name || 'JARVIS'} workspace.`
+      else if (navigationIntent.kind === 'assistant') reply = 'Opening Personal Assistant with your saved tasks, reminders, notes, and planning tools.'
+      else if (navigationIntent.kind === 'connections') reply = navigationIntent.view === 'overview' ? 'Opening the connection overview. Only verified provider checks are marked connected.' : navigationIntent.query ? `Opening Connections and searching for ${navigationIntent.query}. Connection actions will show only supported integrations.` : 'Opening Connections. Connected states reflect verified provider checks.'
+      else if (navigationIntent.kind === 'video-studio') reply = 'Opening Video Studio. Import a video into this conversation to preview and render supported edits on iPhone.'
+      else if (navigationIntent.kind === 'learning') reply = 'Opening the measured learning dashboard. Proposed strategies require your approval.'
+      else reply = 'Returning to your JARVIS chat.'
+      persistConversation({ ...current, messages: [...current.messages, makeMessage('assistant', reply)], updatedAt: Date.now() })
+      setBusy(false); abortRef.current = null
+      if (navigationIntent.kind === 'dot') openDot(navigationIntent.dot)
+      else if (navigationIntent.kind === 'assistant') { setAssistantStartPage('hub'); setTab('assistant') }
+      else if (navigationIntent.kind === 'connections') { setIntegrationSearch(navigationIntent.query || ''); setIntegrationStartView(navigationIntent.view || 'marketplace'); setTab('integrations') }
+      else if (navigationIntent.kind === 'video-studio') setTab('video-studio')
+      else if (navigationIntent.kind === 'learning') setTab('learning')
+      else if (navigationIntent.kind === 'chat') openConversation()
+      return
+    }
     const command = parseCommand(prompt)
     let seen = ''
     if (command) {
@@ -450,6 +741,7 @@ export function IOSApp() {
       setConversation(settle)
       setConversations(old => old.map(settle))
     })
+    const taskStartedAt = Date.now()
     try {
       const history = buildConversationContext(current.messages, requestDot?.name || 'JARVIS')
       const remembered = relevantMemories(memories, prompt)
@@ -461,10 +753,12 @@ export function IOSApp() {
         const sendKind = [remembered.length ? 'saved personal memories' : '', sources.length ? 'document excerpts' : ''].filter(Boolean).join(' and ')
         if (!window.confirm(`Send ${sendKind} to ${activeProviderName} for this answer?`)) personalContext = ''
       }
+      let learnedInstruction = ''
+      try { learnedInstruction = await approvedLearningInstruction(await getLearningActorId(), learningSkillForDot(base.dot)) } catch { /* learning is optional; preserve normal chat if local storage is unavailable */ }
       const answer = await provider.generate({
         conversationId: base.id,
         model: settings.selectedModel || undefined,
-        system: `${requestDot?.system || 'You are JARVIS, a thoughtful general-purpose AI assistant. Answer the user directly, help with explanations, reasoning and writing, and use the supplied conversation context for follow-up questions. Never claim access to tools or information you do not have.'}\n\n${LANGUAGE_DIRECTIVE}${visualDirective}`,
+        system: `${requestDot?.system || 'You are JARVIS, a thoughtful general-purpose AI assistant. Answer the user directly, help with explanations, reasoning and writing, and use the supplied conversation context for follow-up questions. Never claim access to tools or information you do not have.'}\n\n${LANGUAGE_DIRECTIVE}${visualDirective}${learnedInstruction ? `\n\nUser-approved strategy for this skill:\n${learnedInstruction}` : ''}`,
         prompt: `${history}${seen}${documentContext}${personalContext}\n\nWhen retrieved document sources are present, answer from those excerpts and cite their exact filename and page when available. If they do not contain the answer, say so. Respond to the latest user message.`,
         images: recognizedImages.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 })),
         signal: controller.signal,
@@ -477,15 +771,21 @@ export function IOSApp() {
       if (abortRef.current !== controller || controller.signal.aborted) return
       const final = answer || streamed
       persistConversation({ ...current, messages: [...current.messages, { ...placeholder, text: final }], updatedAt: Date.now() })
+      if (settings.autonomousLearning) {
+        try { await recordLearningOutcome({ userId: await getLearningActorId(), skill: learningSkillForDot(base.dot), success: true, durationMs: Date.now() - taskStartedAt, strategyId: 'baseline' }) } catch { /* analytics never block a completed answer */ }
+      }
       if (!live && settings.speakReplies) await speak(cleanTextForSpeech(final))
       return final
     } catch (cause) {
       if (!controller.signal.aborted && !(cause instanceof DOMException && cause.name === 'AbortError')) setError(String(cause))
+      if (!controller.signal.aborted && settings.autonomousLearning && !(cause instanceof DOMException && cause.name === 'AbortError')) {
+        try { await recordLearningOutcome({ userId: await getLearningActorId(), skill: learningSkillForDot(base.dot), success: false, durationMs: Date.now() - taskStartedAt, strategyId: 'baseline' }) } catch { /* analytics never replace the provider error */ }
+      }
       if (!controller.signal.aborted && abortRef.current === controller) persistConversation({ ...current, messages: current.messages, updatedAt: Date.now() })
     } finally { if (abortRef.current === controller) { setBusy(false); setActivity(''); abortRef.current = null } }
   }
 
-  const stop = () => { setActivity(''); abortRef.current?.abort(); void provider.cancel(conversation.id); setBusy(false) }
+  const stop = () => { setActivity(''); abortRef.current?.abort(); void provider.cancel(conversation.id); void providers.gemini.cancel(conversation.id); setBusy(false) }
   const speak = async (text: string) => {
     try {
       const Voice = registerPlugin<any>('JarvisVoice')
@@ -769,10 +1069,10 @@ export function IOSApp() {
   }
 
   const nav = [
-    { id: 'home' as const, label: 'Home', icon: Home },
+    { id: 'home' as const, label: 'Chat', icon: MessageCircle },
     { id: 'dots' as const, label: 'Dots', icon: Bot },
-    { id: 'phone' as const, label: 'Actions', icon: Smartphone },
-    { id: 'integrations' as const, label: 'Integrations', icon: Plug },
+    { id: 'integrations' as const, label: 'Connections', icon: Plug },
+    { id: 'video-studio' as const, label: 'Video', icon: Film },
     { id: 'settings' as const, label: 'Settings', icon: Settings },
   ]
 
@@ -785,7 +1085,7 @@ export function IOSApp() {
     <input ref={documentInputRef} hidden type="file" accept=".pdf,.docx,.txt,.csv,.xlsx,.xls,.pptx,.json,.md,.markdown" multiple onChange={event => { void addHomeDocuments(event.target.files); event.currentTarget.value = '' }} />
     {tab !== 'home' && tab !== 'integrations' && <header className="mobile-header"><div className="mobile-brand"><span className="mobile-mark"><span/></span><div><strong>JARVIS</strong><small>PERSONAL INTELLIGENCE</small></div></div><span className={`mobile-provider-dot ${activeProviderReady ? 'ready' : ''}`} title={activeProviderDetail}/></header>}
     <main key={tab} className={`mobile-content ${tab === 'conversation' || tab === 'dot-chat' ? 'is-chat' : ''}`}>
-      {tab === 'home' && <HomeScreen name={settings.userName} busy={busy || !!activity} initialAgent={conversation.dot} phase={voiceState === 'listening' ? 'listening' : voiceState === 'speaking' ? 'speaking' : busy ? activity.toLowerCase().includes('working') || activity.toLowerCase().includes('execut') ? 'executing' : 'thinking' : 'idle'} activity={activity} messages={conversation.messages} historyCount={conversations.filter(item => item.dot === 'chat').length} onHistory={() => { openConversation(); setShowConversationHistory(true) }} onAsk={askFromHome} onVoice={dot => { const base = conversation.dot === dot ? conversation : newConversation(dot); setConversation(base); if (dot !== 'chat') setSelectedDot(dot); setVoiceLive(true) }} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} onCamera={() => void capturePhoto()} onPhotos={() => void chooseNativePhotos()} onVideos={() => void chooseNativeVideos()} onFiles={() => fileInputRef.current?.click()} onDocuments={() => documentInputRef.current?.click()} imagePreviews={chatImages} filePreviews={chatFiles} videoPreviews={chatVideos.map(video => ({ ...video, src: video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`, poster: video.thumbnail }))} notice={error || activity} onRemoveImage={removeHomeImage} onRemoveFile={removeHomeFile} onRemoveVideo={removeHomeVideo} />}
+    {tab === 'home' && <HomeScreen name={settings.userName} busy={busy || !!activity} initialAgent={conversation.dot} phase={voiceState === 'listening' ? 'listening' : voiceState === 'speaking' ? 'speaking' : busy ? activity.toLowerCase().includes('working') || activity.toLowerCase().includes('execut') ? 'executing' : 'thinking' : 'idle'} activity={activity} imageQuotaText={imageQuotaMessage} generatedImages={generatedImages} onRegenerateImage={image => { void send(`Generate a variation of the previous image based on this prompt: ${image.prompt}`, false, false, undefined, conversation, chatImages, chatFiles) }} messages={conversation.messages} historyCount={conversations.filter(item => item.dot === 'chat').length} onHistory={() => { openConversation(); setShowConversationHistory(true) }} onAsk={askFromHome} onVoice={dot => { const base = conversation.dot === dot ? conversation : newConversation(dot); setConversation(base); if (dot !== 'chat') setSelectedDot(dot); setVoiceLive(true) }} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} onCamera={() => void capturePhoto()} onPhotos={() => void chooseNativePhotos()} onVideos={() => void chooseNativeVideos()} onFiles={() => fileInputRef.current?.click()} onDocuments={() => documentInputRef.current?.click()} imagePreviews={chatImages} filePreviews={chatFiles} videoPreviews={chatVideos.map(video => ({ ...video, src: video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`, poster: video.thumbnail }))} notice={error || activity} onRemoveImage={removeHomeImage} onRemoveFile={removeHomeFile} onRemoveVideo={removeHomeVideo} />}
       {tab === 'assistant' && <AssistantScreen memories={memories} setMemories={setMemories} tasks={tasks} setTasks={setTasks} notes={notes} setNotes={setNotes} workflows={workflows} setWorkflows={setWorkflows} documents={documents} setDocuments={setDocuments} ask={askNewChat} speak={text => { void speak(text) }} onPhoneActions={() => setTab('phone')} startPage={assistantStartPage} />}
       {tab === 'dots' && <section className="mobile-page dots-home">
         <div className="dots-status-line"><span className="mobile-eyebrow">JARVIS INTELLIGENCE</span><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span></div>
@@ -805,8 +1105,9 @@ export function IOSApp() {
           {conversation.messages.map(message => {
             const messageImages = message.role === 'user' ? chatImages.filter(image => message.text.includes(image.name)) : []
             const messageFiles = message.role === 'user' ? chatFiles.filter(file => message.text.includes(file.name)) : []
-            const messageVideos = message.role === 'user' ? chatVideos.filter(video => message.text.includes(video.name)) : []
-            return <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</small>{message.text ? <MessageContent text={message.text}/> : busy && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity || 'Thinking'}</span></div>}{messageImages.length > 0 && <div className="mobile-message-attachments">{messageImages.map((image, index) => <img key={`${image.name}-${index}`} src={image.preview} alt={image.name}/>)}</div>}{messageFiles.map((file, index) => <div className="mobile-message-file" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{file.mimeType} · {(file.bytes / 1024).toFixed(0)} KB</small></span></div>)}{messageVideos.map(video => <video key={video.id} className="chat-video-preview" src={video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`} poster={video.thumbnail} controls playsInline preload="metadata" aria-label={`Video ${video.name}`}/>)}{message.role === 'assistant' && message.text && <div className="message-actions"><button onClick={() => void copyResponse(message.text)} aria-label="Copy response"><Copy size={13}/></button><button onClick={() => { setSpeechPaused(false); void speak(cleanTextForSpeech(message.text)) }} aria-label="Play response"><Play size={13}/></button>{!busy && message.id === [...conversation.messages].reverse().find(item => item.role === 'assistant')?.id && <button onClick={regenerateLast} aria-label="Regenerate response"><Activity size={13}/></button>}</div>}</article>
+            const messageVideos = chatVideos.filter(video => message.text.includes(video.name))
+            const generated = (message.generatedImageIds || []).flatMap(id => { const image = generatedImages.find(item => item.id === id); return image ? [image] : [] })
+            return <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</small>{message.text ? <MessageContent text={message.text}/> : busy && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity || 'Thinking'}</span></div>}{generated.map(image => <GeneratedImageCard key={image.id} image={image} onRegenerate={item => { void send(`Generate a variation of the previous image based on this prompt: ${item.prompt}`, false, false, undefined, conversation, chatImages, chatFiles) }}/>) }{messageImages.length > 0 && <div className="mobile-message-attachments">{messageImages.map((image, index) => <img key={`${image.name}-${index}`} src={image.preview} alt={image.name}/>)}</div>}{messageFiles.map((file, index) => <div className="mobile-message-file" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{file.mimeType} · {(file.bytes / 1024).toFixed(0)} KB</small></span></div>)}{messageVideos.map(video => <video key={video.id} className="chat-video-preview" src={video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`} poster={video.thumbnail} controls playsInline preload="metadata" aria-label={`Video ${video.name}`}/>)}{message.role === 'assistant' && message.text && <div className="message-actions"><button onClick={() => void copyResponse(message.text)} aria-label="Copy response"><Copy size={13}/></button><button onClick={() => { setSpeechPaused(false); void speak(cleanTextForSpeech(message.text)) }} aria-label="Play response"><Play size={13}/></button>{!busy && message.id === [...conversation.messages].reverse().find(item => item.role === 'assistant')?.id && <button onClick={regenerateLast} aria-label="Regenerate response"><Activity size={13}/></button>}</div>}</article>
           })}{resumeDraft?.conversationId === conversation.id && resumeDraft.stage === 'ready' && <ResumeExportCard key={`${resumeDraft.language}-${resumeDraft.content}`} draft={resumeDraft} onLanguageChange={resumeLanguageChanged}/ >}{busy && conversation.messages.at(-1)?.role === 'user' && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity}</span></div>}<div ref={messagesEnd}/>
           {error && <div className="mobile-error"><ShieldCheck size={16}/><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={15}/></button>{[...conversation.messages].some(message => message.role === 'user') && !busy && <button onClick={regenerateLast}>Retry</button>}</div>}
         </div>
@@ -825,10 +1126,15 @@ export function IOSApp() {
 
       {tab === 'phone' && <ActionsScreen run={askNewChat} busy={busy} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} />}
 
-      {tab === 'integrations' && <IntegrationsScreen provider={settings.provider} providerStatus={providerStatus} cloudConfigured={cloudConfigured} cloudVerified={cloudVerified} ollamaConfigured={!!settings.ollamaEndpoint} ollamaVerified={ollamaVerified} model={settings.selectedModel} documentCount={documents.length} onModels={() => setTab('settings')} onKnowledge={() => { setAssistantStartPage('knowledge'); setTab('assistant') }} onPhone={() => setTab('phone')} />}
+      {tab === 'integrations' && <IntegrationsScreen key={`${integrationSearch}-${integrationStartView}`} initialSearch={integrationSearch} initialView={integrationStartView} provider={settings.provider} providerStatus={providerStatus} cloudConfigured={cloudConfigured} cloudVerified={cloudVerified} ollamaConfigured={!!settings.ollamaEndpoint} ollamaVerified={ollamaVerified} model={settings.selectedModel} documentCount={documents.length} onModels={() => setTab('settings')} onKnowledge={() => { setAssistantStartPage('knowledge'); setTab('assistant') }} onPhone={() => setTab('phone')} />}
+
+      {tab === 'video-studio' && <VideoStudioScreen videos={chatVideos} onChoosePhotos={() => void chooseNativeVideos()} onChooseFiles={() => videoInputRef.current?.click()} onReorder={(id, direction) => void reorderConversationVideo(id, direction)} onEdit={request => { setTab('home'); void send(request) }} />}
+
+      {tab === 'learning' && <LearningScreen autonomous={settings.autonomousLearning} onAutonomousChange={value => setSettings(old => ({ ...old, autonomousLearning: value }))} onBack={() => setTab('settings')} />}
 
       {tab === 'settings' && <section className="mobile-page settings-page"><div className="settings-page-head"><div><span className="mobile-eyebrow">DEVICE & INTELLIGENCE</span><h1>Model Manager</h1></div><span className="settings-device-mark"><Cpu size={17}/></span></div><p className="mobile-lede">Choose Apple on-device AI, connect a local Ollama server, or use your own cloud API keys.</p>
         <div className="model-manager-summary"><span className="model-manager-mark">J</span><div><strong>{activeProviderName}</strong><small>{activeProviderReady ? settings.provider === 'foundation' ? 'Available on this iPhone' : settings.provider === 'ollama' ? `Ollama server inference verified · ${settings.selectedModel}` : `Online inference verified · ${settings.selectedModel}` : settings.provider === 'foundation' ? providerStatus.detail : settings.provider === 'ollama' ? 'Inference runs on your configured Ollama server; this is not an on-device Ollama runtime.' : cloudProvider ? cloudConfigured[cloudProvider.id] ? 'Key saved; run the model test to verify inference.' : 'Add an API key to connect this provider.' : 'Native GGUF runtime is not bundled.'}</small></div><span className={`model-state-dot ${activeProviderReady?'ready':''}`}/></div>
+        <button className="mobile-secondary-action learning-entry" onClick={() => setTab('learning')}><Sparkles size={16}/><span>Learning & improvement<small>Measured outcomes, approved strategies and account sync</small></span><ChevronRight size={15}/></button>
         <div className="mobile-settings-group cloud-provider-group"><div className="mobile-settings-title">CHOOSE AN AI PROVIDER</div><button className={`cloud-provider-row ${settings.provider === 'foundation' ? 'selected' : ''}`} onClick={() => { setSettings(old => ({ ...old, provider: 'foundation', selectionMode: 'automatic', selectedModel: '', localOnly: true })); setCloudNotice('') }}><span className="cloud-provider-symbol apple-symbol">✳</span><span><strong>Apple Foundation Models</strong><small>On-device · private · offline when system model is ready</small></span><i>{providerStatus.available ? 'READY' : 'SYSTEM'}</i></button><button className={`cloud-provider-row ${settings.provider === 'ollama' ? 'selected' : ''}`} onClick={chooseOllama} style={{ '--provider-accent': '#a8dcff' } as React.CSSProperties}><span className="cloud-provider-symbol">∞</span><span><strong>Ollama · Local Server</strong><small>Use installed Ollama models over a network connection</small></span><i>{ollamaModels.length ? `${ollamaModels.length} MODELS` : 'CONNECT'}</i></button>{CLOUD_PROVIDERS.map(item => <button key={item.id} className={`cloud-provider-row ${settings.provider === item.id ? 'selected' : ''}`} onClick={() => chooseCloudProvider(item.id)} style={{ '--provider-accent': item.accent } as React.CSSProperties}><span className="cloud-provider-symbol">{item.id === 'openai' ? '◉' : item.id === 'gemini' ? '✦' : item.id === 'claude' ? '✺' : item.id === 'deepseek' ? '◈' : '𝕏'}</span><span><strong>{item.name}</strong><small>Cloud API · requires your own key · sends prompts online</small></span><i className={cloudConfigured[item.id] ? 'key-saved' : ''}>{cloudConfigured[item.id] ? 'KEY SAVED' : 'ADD KEY'}</i></button>)}</div>
         {settings.provider === 'ollama' && <div className="mobile-settings-group cloud-config"><div className="mobile-settings-title">OLLAMA SERVER · MODEL PICKER</div><p className="cloud-disclosure">Ollama runs the model on its server, not inside this iPhone. The server must stay powered on and reachable. For Ollama on another device, enter its LAN address such as http://192.168.1.20:11434. This is an optional connection; JARVIS’s on-device Apple provider remains independent.</p><label className="cloud-key-field"><span>Ollama server URL</span><input type="url" autoCapitalize="none" spellCheck={false} placeholder="http://192.168.1.20:11434" value={ollamaEndpointDraft} onChange={event => setOllamaEndpointDraft(event.target.value)} /></label><button className="mobile-primary" onClick={() => void connectOllama()} disabled={!ollamaEndpointDraft.trim()}>Connect & discover installed models</button>{ollamaModels.length > 0 && <><label className="mobile-select-row cloud-model-select"><span>Installed Ollama model</span><select value={settings.selectedModel} onChange={event => { setOllamaVerified(false); setSettings(old => ({ ...old, selectedModel: event.target.value })) }}><option value="">Choose model…</option>{ollamaModels.map(model => <option key={model.id} value={model.id}>{model.name}{model.sizeBytes ? ` · ${(model.sizeBytes / 1024 ** 3).toFixed(1)} GB` : ''}</option>)}</select></label><p className="cloud-disclosure">Suggested starting model: the smallest installed model returned by Ollama. That suggestion describes this connection only; the actual model requirement depends on the Ollama host, not iPhone RAM.</p><button className="mobile-secondary-action" onClick={() => void testLocalModel()} disabled={!settings.selectedModel}><Check size={16}/> Test selected model inference <ChevronRight size={15}/></button></>}{ollamaNotice && <p className="cloud-notice">{ollamaNotice}</p>}{modelTest && settings.provider === 'ollama' && <p className="mobile-model-test-result">{modelTest}</p>}</div>}
         {cloudProvider && <div className="mobile-settings-group cloud-config"><div className="mobile-settings-title">{cloudProvider.name.toUpperCase()} · API KEY & MODEL</div><p className="cloud-disclosure">Cloud requests leave this iPhone and go to {cloudProvider.name}. Provider charges, retention, account rules and privacy terms apply. JARVIS stores your key only in this iPhone’s Keychain.</p><label className="cloud-key-field"><span>{cloudConfigured[cloudProvider.id] ? 'Replace API key' : 'API key'}</span><input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={cloudConfigured[cloudProvider.id] ? 'Enter a replacement key' : 'Paste your provider API key'} value={cloudKeyDraft} onChange={event => setCloudKeyDraft(event.target.value)} /></label><div className="cloud-actions"><button className="mobile-primary" onClick={() => void saveCloudKey()} disabled={!cloudKeyDraft.trim()}>{cloudConfigured[cloudProvider.id] ? 'Update key & load models' : 'Save key & load models'}</button>{cloudConfigured[cloudProvider.id] && <button className="cloud-delete-button" onClick={() => void deleteCloudKey()}>Remove key</button>}</div>{cloudConfigured[cloudProvider.id] && <><label className="mobile-select-row cloud-model-select"><span>Model from provider</span><select value={settings.selectedModel} onChange={event => { setCloudVerified(null); setSettings(old => ({ ...old, selectedModel: event.target.value })) }}><option value="">Choose model…</option>{(cloudModels[cloudProvider.id] || []).map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label><button className="mobile-secondary-action" onClick={() => void reloadCloudModels()}><Activity size={16}/> Refresh provider model list <ChevronRight size={15}/></button><button className="mobile-secondary-action" onClick={() => void testLocalModel()} disabled={!settings.selectedModel}><Check size={16}/> Send real model test request <ChevronRight size={15}/></button></>}{cloudNotice && <p className="cloud-notice">{cloudNotice}</p>}{modelTest && settings.provider !== 'foundation' && <p className="mobile-model-test-result">{modelTest}</p>}<a className="cloud-key-help" href={cloudProvider.url} target="_blank" rel="noreferrer">Open {cloudProvider.name} API key page <ChevronRight size={14}/></a></div>}

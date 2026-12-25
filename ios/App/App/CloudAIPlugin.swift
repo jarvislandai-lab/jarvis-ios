@@ -12,6 +12,7 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "deleteKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listModels", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "generate", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "generateImage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
     ]
 
@@ -233,5 +234,65 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         requests[id]?.cancel()
         requests.removeValue(forKey: id)
         call.resolve()
+    }
+
+    @objc func generateImage(_ call: CAPPluginCall) {
+        guard let name = provider(call) else { return }
+        guard name == "gemini" else { call.reject("Image generation is currently available only through Google Gemini."); return }
+        guard let key = readKey("gemini") else { call.reject("Save a Google Gemini API key in Settings first.", "KEY_MISSING"); return }
+        guard let conversationId = call.getString("conversationId"), !conversationId.isEmpty,
+              let prompt = call.getString("prompt")?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else {
+            call.reject("An image prompt and conversation ID are required."); return
+        }
+        let requestedModel = call.getString("model") ?? "gemini-3.1-flash-image"
+        guard requestedModel == "gemini-3.1-flash-image" else { call.reject("The requested image model is not supported by this JARVIS build."); return }
+        let imageInputs = call.getArray("images", JSObject.self) ?? []
+        guard imageInputs.count <= 4 else { call.reject("Use at most four reference images."); return }
+        var inputParts: [[String: Any]] = [["type": "text", "text": prompt]]
+        for image in imageInputs {
+            guard let mimeType = image["mimeType"] as? String,
+                  ["image/jpeg", "image/png", "image/webp"].contains(mimeType),
+                  let data = image["dataBase64"] as? String, !data.isEmpty,
+                  data.count <= 14_000_000 else {
+                call.reject("A reference image is invalid or exceeds the supported size."); return
+            }
+            inputParts.append(["type": "image", "mime_type": mimeType, "data": data])
+        }
+        requests[conversationId]?.cancel()
+        let task = Task {
+            do {
+                let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/interactions")!
+                let body: [String: Any] = [
+                    "model": requestedModel,
+                    "input": inputParts,
+                    "response_format": ["type": "image", "aspect_ratio": "1:1", "image_size": "1K"]
+                ]
+                let result = try await request(url, provider: "gemini", key: key, method: "POST", body: body)
+                var generated: [String: Any]?
+                if let direct = result["output_image"] as? [String: Any] { generated = direct }
+                if generated == nil {
+                    let steps = result["steps"] as? [[String: Any]] ?? []
+                    for step in steps {
+                        let content = step["content"] as? [[String: Any]] ?? []
+                        if let image = content.first(where: { ($0["type"] as? String) == "image" }) { generated = image; break }
+                    }
+                }
+                guard let image = generated,
+                      let data = image["data"] as? String, !data.isEmpty,
+                      let mimeType = (image["mime_type"] as? String) ?? (image["mimeType"] as? String),
+                      ["image/png", "image/jpeg", "image/webp"].contains(mimeType),
+                      let decoded = Data(base64Encoded: data), !decoded.isEmpty, decoded.count <= 12 * 1024 * 1024 else {
+                    throw NSError(domain: "JarvisCloudAI", code: 6, userInfo: [NSLocalizedDescriptionKey: "Gemini returned no supported image data. Check the model access and response."])
+                }
+                guard !Task.isCancelled else { throw CancellationError() }
+                self.requests.removeValue(forKey: conversationId)
+                call.resolve(["mimeType": mimeType, "dataBase64": data, "model": requestedModel, "text": result["output_text"] as? String ?? ""])
+            } catch {
+                if Task.isCancelled || error is CancellationError { call.reject("Image generation cancelled.", "CANCELLED") }
+                else { call.reject("Gemini image generation failed: \(error.localizedDescription)") }
+            }
+            self.requests.removeValue(forKey: conversationId)
+        }
+        requests[conversationId] = task
     }
 }

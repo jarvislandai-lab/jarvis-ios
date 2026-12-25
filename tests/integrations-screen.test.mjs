@@ -4,12 +4,13 @@ import { readFile } from 'node:fs/promises'
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('Integrations remains a separate bottom tab and opens its dedicated screen', async () => {
+test('Connections remains a separate bottom tab, opens its dedicated screen, and Actions leaves top-level navigation', async () => {
   const app = await read('src/IOSApp.tsx')
-  assert.match(app, /id: 'integrations'.*label: 'Integrations'/)
+  assert.match(app, /id: 'integrations'.*label: 'Connections'/)
   assert.match(app, /tab === 'integrations'.*<IntegrationsScreen/s)
   assert.match(await read('src/ios-app.css'), /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/)
-  assert.doesNotMatch(app, /label: 'Chat'/)
+  assert.match(app, /id: 'home'.*label: 'Chat'/)
+  assert.doesNotMatch(app, /label: 'Actions'/)
 })
 
 test('provider badges use real checks and workspace limitations are explicit', async () => {

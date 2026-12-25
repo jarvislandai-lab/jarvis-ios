@@ -1,7 +1,8 @@
 export type StoredConversationImage = { name: string; mimeType: string; dataBase64: string; recognizedText?: string }
 export type StoredConversationDocument = { name: string; mimeType: string; bytes: number; text: string; truncated?: boolean }
 export type StoredConversationVideo = { id: string; name: string; mimeType: string; bytes: number; duration?: number; path?: string; dataBase64?: string; thumbnail?: string }
-export type ConversationAttachmentSet = { conversationId: string; images: StoredConversationImage[]; documents: StoredConversationDocument[]; videos?: StoredConversationVideo[]; savedAt: number }
+export type StoredVideoEditPlan = { videoId: string; sourceVideoIds?: string[]; operation: 'grayscale' | 'sepia' | 'cinematic' | 'brightness' | 'contrast' | 'saturation' | 'blur' | 'sharpen' | 'vignette' | 'trim' | 'speed' | 'merge'; amount?: number; startSeconds?: number; durationSeconds?: number; speed?: number; summary: string }
+export type ConversationAttachmentSet = { conversationId: string; images: StoredConversationImage[]; documents: StoredConversationDocument[]; videos?: StoredConversationVideo[]; pendingVideoPlan?: StoredVideoEditPlan; savedAt: number }
 
 export const ATTACHMENT_IMAGE_LIMIT = 4
 export const ATTACHMENT_DOCUMENT_LIMIT = 4
