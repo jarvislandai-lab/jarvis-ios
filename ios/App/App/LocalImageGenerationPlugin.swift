@@ -40,6 +40,26 @@ private final class ImageCancellation: @unchecked Sendable {
     var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return value }
 }
 
+private actor OperationStartGate {
+    private var isOpen = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func suspendUntilRegistered() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { continuation in
+            if isOpen { continuation.resume() }
+            else { waiter = continuation }
+        }
+    }
+
+    func open() {
+        isOpen = true
+        let continuation = waiter
+        waiter = nil
+        continuation?.resume()
+    }
+}
+
 private final class ModelDownloadProgress: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let onBytes: (Int64, Int64) -> Void
     private let lock = NSLock()
@@ -129,6 +149,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     private let lock = NSLock()
     private var operations: [String: Task<Void, Never>] = [:]
     private var cancellation: [String: ImageCancellation] = [:]
+    private var operationTokens: [String: UUID] = [:]
 
     private var modelDirectory: URL {
         supportDirectory.appendingPathComponent("Models/\(modelID)", isDirectory: true)
@@ -153,11 +174,12 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let token = "model-install"
+        let operationToken = UUID()
         let cancelFlag = ImageCancellation()
-        lock.lock(); cancellation[token] = cancelFlag; lock.unlock()
-        let startGate = DispatchSemaphore(value: 0)
+        let startGate = OperationStartGate()
+        prepareOperation(token, token: operationToken, cancellation: cancelFlag)
         let task = Task.detached(priority: .utility) { [weak self] in
-            startGate.wait()
+            await startGate.suspendUntilRegistered()
             guard let self else { return }
             do {
                 let size = try await self.installModelFiles(cancellation: cancelFlag)
@@ -167,10 +189,10 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             } catch {
                 await MainActor.run { call.reject("Could not install the local image model: \(error.localizedDescription)", "MODEL_INSTALL_FAILED") }
             }
-            self.finish(token)
+            self.finish(token, token: operationToken)
         }
-        set(token, task: task)
-        startGate.signal()
+        registerOperation(token, token: operationToken, task: task, cancellation: cancelFlag)
+        Task { await startGate.open() }
     }
 
     @objc public func deleteModel(_ call: CAPPluginCall) {
@@ -198,9 +220,12 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         let fileSystem = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
         let freeStorage = (fileSystem?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         guard freeStorage > 100_000_000 else { call.reject("There is not enough free storage to save the generated image.", "INSUFFICIENT_STORAGE"); return }
+        let operationToken = UUID()
         let cancelFlag = ImageCancellation()
-        lock.lock(); cancellation[conversationId]?.cancel(); cancellation[conversationId] = cancelFlag; lock.unlock()
+        let startGate = OperationStartGate()
+        prepareOperation(conversationId, token: operationToken, cancellation: cancelFlag)
         let task = Task.detached(priority: .userInitiated) { [weak self] in
+            await startGate.suspendUntilRegistered()
             guard let self else { return }
             do {
                 let result = try await self.runInference(prompt: prompt, conversationId: conversationId, cancellation: cancelFlag)
@@ -210,17 +235,15 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             } catch {
                 await MainActor.run { call.reject("Local image generation failed: \(error.localizedDescription)", "INFERENCE_FAILED") }
             }
-            self.finish(conversationId)
+            self.finish(conversationId, token: operationToken)
         }
-        set(conversationId, task: task)
+        registerOperation(conversationId, token: operationToken, task: task, cancellation: cancelFlag)
+        Task { await startGate.open() }
     }
 
     @objc public func cancel(_ call: CAPPluginCall) {
         let id = call.getString("conversationId") ?? "model-install"
-        lock.lock(); let task = operations[id]; let cancelFlag = cancellation[id]; lock.unlock()
-        cancelFlag?.cancel()
-        task?.cancel()
-        call.resolve(["cancelled": task != nil])
+        call.resolve(["cancelled": cancelOperation(id)])
     }
 
     @available(iOS 16.2, *)
@@ -396,6 +419,39 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         guard actual == item.sha256 else { throw NSError(domain: "JarvisLocalImage", code: 11, userInfo: [NSLocalizedDescriptionKey: "A model file failed SHA-256 verification."]) }
     }
 
-    private func set(_ id: String, task: Task<Void, Never>) { lock.lock(); operations[id] = task; lock.unlock() }
-    private func finish(_ id: String) { lock.lock(); operations[id] = nil; cancellation[id] = nil; lock.unlock() }
+    private func prepareOperation(_ id: String, token: UUID, cancellation cancelFlag: ImageCancellation) {
+        lock.lock()
+        let previousTask = operations[id]
+        let previousCancellation = cancellation[id]
+        operations[id] = nil
+        cancellation[id] = cancelFlag
+        operationTokens[id] = token
+        lock.unlock()
+        previousCancellation?.cancel()
+        previousTask?.cancel()
+    }
+
+    private func registerOperation(_ id: String, token: UUID, task: Task<Void, Never>, cancellation cancelFlag: ImageCancellation) {
+        lock.lock()
+        let isCurrent = operationTokens[id] == token
+        if isCurrent { operations[id] = task }
+        lock.unlock()
+        if !isCurrent { cancelFlag.cancel(); task.cancel() }
+    }
+
+    private func cancelOperation(_ id: String) -> Bool {
+        lock.lock(); let task = operations[id]; let cancelFlag = cancellation[id]; lock.unlock()
+        cancelFlag?.cancel()
+        task?.cancel()
+        return task != nil || cancelFlag != nil
+    }
+
+    private func finish(_ id: String, token: UUID) {
+        lock.lock()
+        guard operationTokens[id] == token else { lock.unlock(); return }
+        operations[id] = nil
+        cancellation[id] = nil
+        operationTokens[id] = nil
+        lock.unlock()
+    }
 }

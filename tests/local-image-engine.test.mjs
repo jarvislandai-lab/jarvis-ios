@@ -7,6 +7,7 @@ const projectPath = new URL('../ios/App/App.xcodeproj/project.pbxproj', import.m
 const bridgePath = new URL('../ios/App/App/CapacitorView.swift', import.meta.url)
 const appPath = new URL('../src/IOSApp.tsx', import.meta.url)
 const providerPath = new URL('../src/services/provider.ts', import.meta.url)
+const videoPath = new URL('../ios/App/App/JarvisVideoPlugin.swift', import.meta.url)
 
 test('native local image engine is target-registered and uses Apple Core ML StableDiffusion', async () => {
   const [native, project, bridge] = await Promise.all([readFile(nativePath, 'utf8'), readFile(projectPath, 'utf8'), readFile(bridgePath, 'utf8')])
@@ -54,7 +55,7 @@ test('model install is on demand, pinned, size checked, SHA-256 verified and ato
 
 test('model-install cancellation reaches the active URLSession download and removes staging safely', async () => {
   const native = await readFile(nativePath, 'utf8')
-  assert.match(native, /cancellation\[token\] = cancelFlag/)
+  assert.match(native, /cancellation\[id\] = cancelFlag/)
   assert.match(native, /private var activeDownload: URLSessionDownloadTask\?/)
   assert.match(native, /task\?\.cancel\(\)/)
   assert.match(native, /cancellation\.bind\(task\)/)
@@ -62,6 +63,29 @@ test('model-install cancellation reaches the active URLSession download and remo
   assert.match(native, /withTaskCancellationHandler/)
   assert.match(native, /private func checkInstallCancellation/)
   assert.match(native, /Model download was cancelled\. The installed model was preserved\./)
+})
+
+test('video exporter dictionary synchronization stays in synchronous helpers', async () => {
+  const video = await readFile(videoPath, 'utf8')
+  for (const helper of ['register(_ exporter:', 'removeExporter(for:', 'exporter(for:']) assert.ok(video.includes(helper))
+  assert.match(video, /self\.register\(exporter, for: conversationId\)/)
+  assert.match(video, /self\.removeExporter\(for: conversationId\)/)
+  assert.match(video, /let activeExporter = self\.exporter\(for: conversationId\)/)
+  assert.equal((video.match(/stateLock\.lock\(\)/g) || []).length, 3)
+  assert.equal((video.match(/stateLock\.unlock\(\)/g) || []).length, 3)
+})
+
+test('local image operation registration is nonblocking, cancellation-safe, and token guarded', async () => {
+  const native = await readFile(nativePath, 'utf8')
+  assert.match(native, /private actor OperationStartGate/)
+  assert.doesNotMatch(native, /DispatchSemaphore|startGate\.wait\(\)/)
+  assert.match(native, /private var operationTokens: \[String: UUID\]/)
+  assert.match(native, /prepareOperation\(token, token: operationToken, cancellation: cancelFlag\)/)
+  assert.match(native, /registerOperation\(token, token: operationToken, task: task, cancellation: cancelFlag\)[\s\S]*?Task \{ await startGate\.open\(\) \}/)
+  assert.match(native, /registerOperation\(conversationId, token: operationToken, task: task, cancellation: cancelFlag\)[\s\S]*?Task \{ await startGate\.open\(\) \}/)
+  assert.match(native, /guard operationTokens\[id\] == token else/)
+  assert.match(native, /let isCurrent = operationTokens\[id\] == token/)
+  assert.match(native, /return task != nil \|\| cancelFlag != nil/)
 })
 
 test('download success unbinds its URLSession task and transfers the temporary file to the caller', async () => {

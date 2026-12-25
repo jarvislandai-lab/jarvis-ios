@@ -149,7 +149,7 @@ public final class JarvisVideoPlugin: CAPPlugin, CAPBridgedPlugin {
                         request.finish(with: result, context: self.ciContext)
                     }
                 }
-                self.stateLock.lock(); self.exports[conversationId] = exporter; self.stateLock.unlock()
+                self.register(exporter, for: conversationId)
                 let progressTask = Task { @MainActor [weak self] in
                     while !Task.isCancelled {
                         let status = exporter.status
@@ -163,7 +163,7 @@ public final class JarvisVideoPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
                 progressTask.cancel()
                 await MainActor.run { self.notifyListeners("renderProgress", data: ["conversationId": conversationId, "progress": 1.0, "status": "verifying"]) }
-                self.stateLock.lock(); self.exports.removeValue(forKey: conversationId); self.stateLock.unlock()
+                self.removeExporter(for: conversationId)
                 guard exporter.status == .completed, FileManager.default.fileExists(atPath: output.path) else {
                     try? FileManager.default.removeItem(at: output)
                     throw exporter.error ?? Self.error("The video export did not complete.")
@@ -183,7 +183,7 @@ public final class JarvisVideoPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(["uri": output.absoluteString, "duration": verifiedDuration, "mimeType": "video/mp4", "bytes": exportedBytes, "operation": operation])
             } catch {
                 if let exportURL { try? FileManager.default.removeItem(at: exportURL) }
-                self.stateLock.lock(); self.exports.removeValue(forKey: conversationId); self.stateLock.unlock()
+                self.removeExporter(for: conversationId)
                 call.reject("Video editing failed: \(error.localizedDescription)", "VIDEO_EDIT_FAILED")
             }
         }
@@ -191,8 +191,8 @@ public final class JarvisVideoPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc public func cancel(_ call: CAPPluginCall) {
         guard let conversationId = call.getString("conversationId") else { call.resolve(); return }
-        stateLock.lock(); let exporter = exports[conversationId]; stateLock.unlock()
-        exporter?.cancelExport()
+        let activeExporter = self.exporter(for: conversationId)
+        activeExporter?.cancelExport()
         call.resolve()
     }
 
@@ -201,6 +201,21 @@ public final class JarvisVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let url = URL(string: raw), url.isFileURL else { call.reject("Video editing accepts local files only.", "LOCAL_VIDEO_REQUIRED"); return nil }
         guard FileManager.default.fileExists(atPath: url.path) else { call.reject("The local video file is unavailable.", "VIDEO_FILE_MISSING"); return nil }
         return url
+    }
+
+    private func register(_ exporter: AVAssetExportSession, for conversationId: String) {
+        stateLock.lock(); defer { stateLock.unlock() }
+        exports[conversationId] = exporter
+    }
+
+    private func removeExporter(for conversationId: String) {
+        stateLock.lock(); defer { stateLock.unlock() }
+        exports.removeValue(forKey: conversationId)
+    }
+
+    private func exporter(for conversationId: String) -> AVAssetExportSession? {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return exports[conversationId]
     }
 
     private static func uniqueOutputURL(conversationId: String) throws -> URL {
