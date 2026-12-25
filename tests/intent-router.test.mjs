@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { naturalConversationFailure, routeConversationIntent, taskModeForIntent, transitionTaskMode } from '../src/services/intent-router.ts'
+import { naturalConversationFailure, routeConversationIntent, shouldRunVideoEditWorkflow, taskModeForIntent, transitionTaskMode } from '../src/services/intent-router.ts'
 
 test('ordinary conversation stays in CHAT and never requests document retrieval', () => {
   for (const prompt of ['Hello', 'How are you?', 'Explain artificial intelligence', 'What do you think about this idea?', "Let's chat"]) {
@@ -30,6 +30,32 @@ test('explicit research, code, business, security, computer, personal and media 
   assert.equal(routeConversationIntent('Generate an image of a blue orb').kind, 'IMAGE_GENERATION')
   assert.equal(routeConversationIntent('Make it brighter', { hasImageContext: true }).kind, 'IMAGE_EDIT')
   assert.equal(routeConversationIntent('Open my Research Dot').kind, 'NAVIGATION')
+})
+
+test('a still-image request bypasses video import and edit approval even with attached video context', () => {
+  const prompt = 'Create an image of a luxury Lamborghini parked outside a modern glass mansion at night, cinematic lighting, realistic reflections.'
+  const route = routeConversationIntent(prompt, { hasVideo: true, hasImageContext: true })
+  assert.equal(route.kind, 'IMAGE_GENERATION')
+  assert.equal(shouldRunVideoEditWorkflow(route, true), false)
+  const picture = routeConversationIntent('Generate a photo of a modern house', { hasVideo: true })
+  assert.equal(picture.kind, 'IMAGE_GENERATION')
+  assert.equal(shouldRunVideoEditWorkflow(picture, true), false)
+  const importedVideo = routeConversationIntent('Import this video')
+  assert.equal(importedVideo.kind, 'VIDEO_IMPORT')
+  assert.equal(shouldRunVideoEditWorkflow(importedVideo, true), false)
+  const edit = routeConversationIntent('Make it darker', { hasImageContext: true, hasVideo: true })
+  assert.equal(edit.kind, 'IMAGE_EDIT')
+  assert.equal(shouldRunVideoEditWorkflow(edit, true), false)
+})
+
+test('the Home composer forwards its selected local generation mode into chat submission', async () => {
+  const [home, app] = await Promise.all([
+    readFile(new URL('../src/screens/HomeScreen.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/IOSApp.tsx', import.meta.url), 'utf8'),
+  ])
+  assert.match(home, /onAsk\(text, dot, imageMode\)/)
+  assert.match(app, /const askFromHome = \(text: string, dot: DotId \| 'chat', imageMode: LocalImageMode = 'fast'\)/)
+  assert.match(app, /send\(text, false, false, undefined, base, chatImages, chatFiles, undefined, imageMode\)/)
 })
 
 test('chat reset and task completion return the temporary state to NORMAL_CHAT', () => {

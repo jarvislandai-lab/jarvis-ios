@@ -11,7 +11,7 @@ const css = files.filter(file => file.endsWith('.css')).map(file => readFileSync
 const html = readFileSync(join(dist, 'index.html'), 'utf8')
 const dotIds = ['jarvis', 'code', 'research', 'business', 'security', 'computer', 'personal']
 const missingDotArtwork = dotIds.filter(id => !existsSync(join(dist, 'dots', `${id}.svg`)))
-const required = ['Dots', 'Skydive', 'Conversation', 'Phone Control', 'Settings', 'Video Studio', 'Learning & improvement']
+const required = ['Chat', 'Connections', 'Settings', 'Dots', 'Skydive', 'Conversation', 'Phone Control', 'Video Studio', 'Learning & improvement']
 const missing = required.filter(label => !js.includes(label))
 const desktopArtifact = files.find(file => /^(App|HolographicWorkspace|ArcReactorLab|styles)-.*\.(js|css)$/.test(file))
 const windowsApi = /127\.0\.0\.1:8000|\/api\/(?:desktop|computer|gesture)|tauri::/.test(js)
@@ -32,4 +32,4 @@ if (missing.length || missingDotArtwork.length || !css.includes('mobile-shell') 
   if (authConfigNotBundled) console.error('Supabase build configuration was loaded but not embedded in the iOS bundle.')
   process.exit(1)
 }
-console.log('[JARVIS iOS] Verified five-tab application, Video Studio and Learning routes, seven bundled Dot artwork assets, dedicated iOS assets, and absence of Windows bundles/endpoints.')
+console.log('[JARVIS iOS] Verified chat-first three-tab navigation, Dot and Video Studio chat workflows, Learning route, seven bundled Dot artwork assets, dedicated iOS assets, and absence of Windows bundles/endpoints.')

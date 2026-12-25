@@ -15,11 +15,22 @@ private struct HubItem: Decodable {
     let lfs: LFS?
 }
 
-private struct ModelFile: Sendable {
+private struct ModelFile: Sendable, Codable, Equatable {
     let source: String
     let destination: String
     let size: Int64
     let sha256: String
+}
+
+private struct PersistedModelInstall: Codable {
+    let revision: String
+    let files: [ModelFile]
+    let stagingPath: String
+    var completedFiles: Set<String>
+    var activeFile: String?
+    var currentBytes: Int64
+    var retryCounts: [String: Int]
+    var status: String
 }
 
 private final class ImageCancellation: @unchecked Sendable {
@@ -60,62 +71,400 @@ private actor OperationStartGate {
     }
 }
 
-private final class ModelDownloadProgress: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private let onBytes: (Int64, Int64) -> Void
+final class BackgroundModelDownloads: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    static let sessionIdentifier = "com.jarvisdots.mobile.local-image-model-download"
+    static let shared = BackgroundModelDownloads()
+
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<(URL, URLResponse), Error>?
-    private var completedFile: URL?
     private var session: URLSession?
-    private var task: URLSessionDownloadTask?
-    private var cancellation: ImageCancellation?
-    init(onBytes: @escaping (Int64, Int64) -> Void) { self.onBytes = onBytes }
-    func start(_ url: URL, continuation: CheckedContinuation<(URL, URLResponse), Error>, cancellation: ImageCancellation) {
-        lock.lock(); self.continuation = continuation; lock.unlock()
-        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+    private var state: PersistedModelInstall?
+    private var waiters: [String: CheckedContinuation<URL, Error>] = [:]
+    private var progressHandlers: [String: (Int64, Int64, String) -> Void] = [:]
+    private var cancellations: [String: ImageCancellation] = [:]
+    private var startingFiles: Set<String> = []
+    private var backgroundCompletionHandler: (() -> Void)?
+
+    private var stateURL: URL {
+        let support = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)) ?? FileManager.default.temporaryDirectory
+        return support.appendingPathComponent("Models/.sd15-install-state.json")
+    }
+
+    func restore(completionHandler: (() -> Void)? = nil) {
+        lock.lock()
+        if let completionHandler { backgroundCompletionHandler = completionHandler }
+        let session = ensureSessionLocked()
+        lock.unlock()
+        session.getAllTasks { tasks in self.reconcile(tasks) }
+    }
+
+    fileprivate func prepare(revision: String, files: [ModelFile]) throws -> URL {
+        try withLock {
+            loadStateLocked()
+            if let existing = state, existing.revision == revision, existing.files == files,
+               FileManager.default.fileExists(atPath: existing.stagingPath) {
+                return URL(fileURLWithPath: existing.stagingPath, isDirectory: true)
+            }
+            if let old = state { try? FileManager.default.removeItem(atPath: old.stagingPath) }
+            let support = stateURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+            let staging = support.appendingPathComponent(".sd15-installing-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            state = PersistedModelInstall(revision: revision, files: files, stagingPath: staging.path, completedFiles: [], activeFile: nil, currentBytes: 0, retryCounts: [:], status: "downloading")
+            try persistStateLocked()
+            return staging
+        }
+    }
+
+    fileprivate func completedFile(for item: ModelFile) -> URL? {
+        withLock {
+            loadStateLocked()
+            guard let state, state.completedFiles.contains(item.source) else { return nil }
+            let target = URL(fileURLWithPath: state.stagingPath, isDirectory: true).appendingPathComponent(item.destination).standardizedFileURL
+            return FileManager.default.fileExists(atPath: target.path) ? target : nil
+        }
+    }
+
+    fileprivate func invalidateCompletedFile(_ item: ModelFile) {
+        let target = withLock { () -> URL? in
+            guard var state else { return nil }
+            state.completedFiles.remove(item.source)
+            state.status = "interrupted"
+            self.state = state
+            try? persistStateLocked()
+            return URL(fileURLWithPath: state.stagingPath, isDirectory: true).appendingPathComponent(item.destination)
+        }
+        if let target { try? FileManager.default.removeItem(at: target) }
+    }
+
+    fileprivate func remainingBytes() -> Int64 {
+        withLock {
+            loadStateLocked()
+            guard let state else { return 0 }
+            return state.files.filter { !state.completedFiles.contains($0.source) }.reduce(Int64(0)) { $0 + $1.size }
+        }
+    }
+
+    fileprivate func snapshot() -> (status: String, downloaded: Int64, total: Int64, backgroundCapable: Bool) {
+        withLock {
+            loadStateLocked()
+            guard let state else { return ("idle", 0, 0, true) }
+            let total = state.files.reduce(Int64(0)) { $0 + $1.size }
+            let complete = state.files.filter { state.completedFiles.contains($0.source) }.reduce(Int64(0)) { $0 + $1.size }
+            return (state.status, min(total, complete + state.currentBytes), total, true)
+        }
+    }
+
+    fileprivate func download(_ item: ModelFile, revision: String, cancellation: ImageCancellation, onProgress: @escaping (Int64, Int64, String) -> Void) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            let decision = withLock { () -> (cached: URL?, shouldStart: Bool, duplicate: Bool) in
+                loadStateLocked()
+                guard var state, state.revision == revision, state.files.contains(item) else { return (nil, false, false) }
+                if state.completedFiles.contains(item.source) {
+                    let target = URL(fileURLWithPath: state.stagingPath, isDirectory: true).appendingPathComponent(item.destination).standardizedFileURL
+                    if FileManager.default.fileExists(atPath: target.path) { return (target, false, false) }
+                    state.completedFiles.remove(item.source)
+                }
+                if waiters[item.source] != nil { return (nil, false, true) }
+                waiters[item.source] = continuation
+                progressHandlers[item.source] = onProgress
+                cancellations[item.source] = cancellation
+                state.activeFile = item.source
+                state.status = "downloading"
+                self.state = state
+                try? persistStateLocked()
+                return (nil, true, false)
+            }
+            if let cached = decision.cached { continuation.resume(returning: cached); return }
+            if decision.duplicate || !decision.shouldStart {
+                continuation.resume(throwing: NSError(domain: "JarvisLocalImage", code: 14, userInfo: [NSLocalizedDescriptionKey: decision.duplicate ? "This model file is already being downloaded." : "The saved model manifest is unavailable."]))
+                return
+            }
+            startOrJoinTask(for: item, revision: revision, cancellation: cancellation)
+        }
+    }
+
+    fileprivate func clearInstalledState() {
+        withLock {
+            state = nil
+            try? FileManager.default.removeItem(at: stateURL)
+        }
+    }
+
+    fileprivate func discardCancelledInstall() -> Bool {
+        let discarded = withLock { () -> (URLSession, String?, Bool) in
+            loadStateLocked()
+            let staging = state?.stagingPath
+            let hadState = state != nil
+            state = nil
+            try? FileManager.default.removeItem(at: stateURL)
+            return (ensureSessionLocked(), staging, hadState)
+        }
+        if let staging = discarded.1 { try? FileManager.default.removeItem(atPath: staging) }
+        discarded.0.getAllTasks { tasks in
+            tasks.filter { $0.taskDescription?.hasPrefix("jarvis-model|") == true }.forEach { $0.cancel() }
+        }
+        return discarded.2
+    }
+
+    private func ensureSessionLocked() -> URLSession {
+        if let session { return session }
+        let configuration = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
+        configuration.sessionSendsLaunchEvents = true
+        configuration.isDiscretionary = false
+        configuration.waitsForConnectivity = true
+        let delegateQueue = OperationQueue()
+        delegateQueue.name = "com.jarvisdots.mobile.local-image-model-delegate"
+        delegateQueue.maxConcurrentOperationCount = 1
+        let created = URLSession(configuration: configuration, delegate: self, delegateQueue: delegateQueue)
+        session = created
+        return created
+    }
+
+    private func startOrJoinTask(for item: ModelFile, revision: String, cancellation: ImageCancellation) {
+        let session = withLock { () -> URLSession? in
+            guard !startingFiles.contains(item.source) else { return nil }
+            startingFiles.insert(item.source)
+            return ensureSessionLocked()
+        }
+        guard let session else { return }
+        session.getAllTasks { tasks in
+            let key = self.taskKey(item, revision: revision)
+            if let task = tasks.first(where: { $0.taskDescription == key }) as? URLSessionDownloadTask {
+                self.withLock { self.startingFiles.remove(item.source); self.cancellations[item.source] = cancellation }
+                cancellation.bind(task)
+                if task.state == .suspended { task.resume() }
+            } else {
+                self.createAndStartTask(for: item, revision: revision, cancellation: cancellation)
+            }
+        }
+    }
+
+    private func createAndStartTask(for item: ModelFile, revision: String, cancellation: ImageCancellation?) {
+        guard let url = downloadURL(for: item, revision: revision) else {
+            withLock { startingFiles.remove(item.source) }
+            complete(item.source, with: .failure(NSError(domain: "JarvisLocalImage", code: 15, userInfo: [NSLocalizedDescriptionKey: "Could not create a fresh model download URL."])))
+            return
+        }
+        let session = withLock { ensureSessionLocked() }
         let task = session.downloadTask(with: url)
-        lock.lock(); self.session = session; self.task = task; self.cancellation = cancellation; lock.unlock()
-        cancellation.bind(task)
+        task.taskDescription = taskKey(item, revision: revision)
+        withLock {
+            startingFiles.remove(item.source)
+            cancellations[item.source] = cancellation
+            if var state { state.activeFile = item.source; state.status = "downloading"; state.currentBytes = 0; self.state = state; try? persistStateLocked() }
+        }
+        cancellation?.bind(task)
         task.resume()
     }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        onBytes(totalBytesWritten, totalBytesExpectedToWrite)
-    }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("jarvis-model-\(UUID().uuidString).download")
-        do {
-            try FileManager.default.moveItem(at: location, to: destination)
-            lock.lock(); completedFile = destination; lock.unlock()
-        } catch { finish(.failure(error), downloadTask: downloadTask) }
-    }
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error { finish(.failure(error), downloadTask: task as? URLSessionDownloadTask); return }
-        lock.lock(); let file = completedFile; let response = task.response; lock.unlock()
-        guard let file, let response else {
-            finish(.failure(NSError(domain: "JarvisLocalImage", code: 13, userInfo: [NSLocalizedDescriptionKey: "The model download ended without a file response."])), downloadTask: task as? URLSessionDownloadTask)
-            return
-        }
-        finish(.success((file, response)), downloadTask: task as? URLSessionDownloadTask)
-    }
-    private func finish(_ result: Result<(URL, URLResponse), Error>, downloadTask: URLSessionDownloadTask?) {
-        lock.lock()
-        guard let continuation = self.continuation else {
-            let cancellation = self.cancellation
-            lock.unlock()
-            if let downloadTask { cancellation?.unbind(downloadTask) }
-            return
-        }
-        self.continuation = nil
-        let session = self.session; self.session = nil
-        let associatedTask = self.task; self.task = nil
-        let cancellation = self.cancellation; self.cancellation = nil
-        let temporaryFile = self.completedFile; self.completedFile = nil
-        lock.unlock()
 
-        if let downloadTask { cancellation?.unbind(downloadTask) }
-        else if let associatedTask { cancellation?.unbind(associatedTask) }
-        if case .failure = result, let temporaryFile { try? FileManager.default.removeItem(at: temporaryFile) }
-        session?.finishTasksAndInvalidate()
-        continuation.resume(with: result)
+    private func downloadURL(for item: ModelFile, revision: String) -> URL? {
+        var parts = URLComponents(string: "https://huggingface.co/apple/coreml-stable-diffusion-v1-5/resolve/\(revision)/\(item.source)")
+        parts?.queryItems = [URLQueryItem(name: "download", value: "true")]
+        return parts?.url
+    }
+
+    private func taskKey(_ item: ModelFile, revision: String) -> String { "jarvis-model|\(revision)|\(item.source)" }
+
+    private func item(for key: String, state: PersistedModelInstall) -> ModelFile? {
+        guard key.hasPrefix("jarvis-model|\(state.revision)|") else { return nil }
+        let source = String(key.dropFirst("jarvis-model|\(state.revision)|".count))
+        return state.files.first { $0.source == source }
+    }
+
+    private func reconcile(_ tasks: [URLSessionTask]) {
+        let resumeRevision = withLock { () -> String? in
+            loadStateLocked()
+            guard var state else { return nil }
+            let taskExists = tasks.contains { $0.taskDescription == "jarvis-model|\(state.revision)|\(state.activeFile ?? "")" }
+            if state.activeFile != nil && !taskExists {
+                state.activeFile = nil
+                state.currentBytes = 0
+                state.status = "interrupted"
+                self.state = state
+                try? persistStateLocked()
+            }
+            return state.activeFile == nil && state.completedFiles.count < state.files.count ? state.revision : nil
+        }
+        if let resumeRevision { scheduleNextPendingDownload(revision: resumeRevision) }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard let key = downloadTask.taskDescription else { return }
+        let update = withLock { () -> (Int64, Int64, ((Int64, Int64, String) -> Void)?)? in
+            loadStateLocked()
+            guard var state, let item = item(for: key, state: state) else { return nil }
+            state.currentBytes = max(0, totalBytesWritten)
+            state.status = "downloading"
+            self.state = state
+            try? persistStateLocked()
+            let completed = state.files.filter { state.completedFiles.contains($0.source) }.reduce(Int64(0)) { $0 + $1.size }
+            return (min(state.files.reduce(Int64(0)) { $0 + $1.size }, completed + state.currentBytes), state.files.reduce(Int64(0)) { $0 + $1.size }, progressHandlers[item.source])
+        }
+        if let update { update.2?(update.0, update.1, "download") }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let key = downloadTask.taskDescription else { try? FileManager.default.removeItem(at: location); return }
+        let context = withLock { () -> (PersistedModelInstall, ModelFile)? in
+            loadStateLocked()
+            guard let state, let item = item(for: key, state: state) else { return nil }
+            return (state, item)
+        }
+        guard let (state, item) = context else { try? FileManager.default.removeItem(at: location); return }
+        let statusCode = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        if [403, 404, 410].contains(statusCode), retryExpired(item, state: state) { try? FileManager.default.removeItem(at: location); return }
+        guard statusCode == 200 else {
+            try? FileManager.default.removeItem(at: location)
+            markInterrupted(item.source)
+            complete(item.source, with: .failure(NSError(domain: "JarvisLocalImage", code: 7, userInfo: [NSLocalizedDescriptionKey: "The model repository returned HTTP \(statusCode)."])))
+            return
+        }
+        do {
+            try verifyDownloadedFile(location, item: item)
+            let staging = URL(fileURLWithPath: state.stagingPath, isDirectory: true).standardizedFileURL
+            let destination = staging.appendingPathComponent(item.destination).standardizedFileURL
+            guard destination.path.hasPrefix(staging.path + "/") else { throw NSError(domain: "JarvisLocalImage", code: 6, userInfo: [NSLocalizedDescriptionKey: "The model manifest contained an invalid path."]) }
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: location, to: destination)
+            let totals = withLock { () -> (Int64, Int64) in
+                guard var next = self.state else { return (0, 0) }
+                next.completedFiles.insert(item.source)
+                next.activeFile = nil
+                next.currentBytes = 0
+                next.status = "downloading"
+                self.state = next
+                try? persistStateLocked()
+                return (next.files.filter { next.completedFiles.contains($0.source) }.reduce(Int64(0)) { $0 + $1.size }, next.files.reduce(Int64(0)) { $0 + $1.size })
+            }
+            let cancellation = withLock { cancellations[item.source] }
+            cancellation?.unbind(downloadTask)
+            scheduleNextPendingDownload(revision: state.revision)
+            complete(item.source, with: .success(destination))
+        } catch {
+            try? FileManager.default.removeItem(at: location)
+            markInterrupted(item.source)
+            complete(item.source, with: .failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error, let key = task.taskDescription else { return }
+        let source = withLock { () -> String? in
+            loadStateLocked()
+            guard let state, let item = item(for: key, state: state), !state.completedFiles.contains(item.source) else { return nil }
+            return item.source
+        }
+        guard let source else { return }
+        markInterrupted(source)
+        if let downloadTask = task as? URLSessionDownloadTask {
+            let cancellation = withLock { cancellations[source] }
+            cancellation?.unbind(downloadTask)
+        }
+        complete(source, with: .failure(error))
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        let handler = withLock { () -> (() -> Void)? in
+            let handler = backgroundCompletionHandler
+            backgroundCompletionHandler = nil
+            return handler
+        }
+        if let handler { DispatchQueue.main.async { handler() } }
+    }
+
+    private func retryExpired(_ item: ModelFile, state oldState: PersistedModelInstall) -> Bool {
+        let retry = withLock { () -> (Bool, ImageCancellation?) in
+            guard var state, state.revision == oldState.revision else { return (false, nil) }
+            let count = state.retryCounts[item.source, default: 0]
+            guard count < 2 else { return (false, nil) }
+            state.retryCounts[item.source] = count + 1
+            state.currentBytes = 0
+            state.activeFile = item.source
+            self.state = state
+            try? persistStateLocked()
+            return (true, cancellations[item.source])
+        }
+        if retry.0 { createAndStartTask(for: item, revision: oldState.revision, cancellation: retry.1) }
+        return retry.0
+    }
+
+    private func scheduleNextPendingDownload(revision: String) {
+        let next = withLock { () -> ModelFile? in
+            guard var state, state.revision == revision, state.activeFile == nil else { return nil }
+            guard let item = state.files.first(where: { !state.completedFiles.contains($0.source) }) else {
+                state.status = "ready_to_install"
+                self.state = state
+                try? persistStateLocked()
+                return nil
+            }
+            state.activeFile = item.source
+            state.currentBytes = 0
+            state.status = "downloading"
+            self.state = state
+            try? persistStateLocked()
+            return item
+        }
+        if let next { createAndStartTask(for: next, revision: revision, cancellation: nil) }
+    }
+
+    private func verifyDownloadedFile(_ url: URL, item: ModelFile) throws {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard (attributes[.size] as? NSNumber)?.int64Value == item.size, item.sha256.count == 64,
+              item.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else {
+            throw NSError(domain: "JarvisLocalImage", code: 9, userInfo: [NSLocalizedDescriptionKey: "A downloaded model file had an invalid expected size or SHA-256."])
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        guard actual == item.sha256 else { throw NSError(domain: "JarvisLocalImage", code: 11, userInfo: [NSLocalizedDescriptionKey: "A model file failed SHA-256 verification."]) }
+    }
+
+    private func markInterrupted(_ source: String) {
+        withLock {
+            guard var state else { return }
+            state.activeFile = nil
+            state.currentBytes = 0
+            state.status = "interrupted"
+            self.state = state
+            try? persistStateLocked()
+        }
+    }
+
+    private func complete(_ source: String, with result: Result<URL, Error>) {
+        let values = withLock { () -> (CheckedContinuation<URL, Error>?, ((Int64, Int64, String) -> Void)?, Int64, Int64) in
+            let continuation = waiters.removeValue(forKey: source)
+            let callback = progressHandlers.removeValue(forKey: source)
+            cancellations[source] = nil
+            loadStateLocked()
+            let total = state?.files.reduce(Int64(0)) { $0 + $1.size } ?? 0
+            let downloaded = state?.files.filter { state?.completedFiles.contains($0.source) == true }.reduce(Int64(0)) { $0 + $1.size } ?? 0
+            return (continuation, callback, downloaded, total)
+        }
+        if case .success = result { values.1?(values.2, values.3, "download") }
+        values.0?.resume(with: result)
+    }
+
+    private func loadStateLocked() {
+        guard state == nil, let data = try? Data(contentsOf: stateURL), let decoded = try? JSONDecoder().decode(PersistedModelInstall.self, from: data) else { return }
+        state = decoded
+    }
+
+    private func persistStateLocked() throws {
+        guard let state else { try? FileManager.default.removeItem(at: stateURL); return }
+        try FileManager.default.createDirectory(at: stateURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(state).write(to: stateURL, options: .atomic)
+    }
+
+    private func withLock<T>(_ body: () throws -> T) rethrows -> T {
+        lock.lock(); defer { lock.unlock() }
+        return try body()
     }
 }
 
@@ -162,10 +511,14 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         let installed = modelIsInstalled()
         let fs = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
         let free = (fs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        let download = BackgroundModelDownloads.shared.snapshot()
         call.resolve(["modelId": modelID, "installed": installed, "availableStorageBytes": free,
                       "downloadBytes": 2_136_308_629, "minimumIOS": "16.2",
                       "license": "CreativeML Open RAIL-M", "licenseURL": "https://huggingface.co/spaces/CompVis/stable-diffusion-license",
-                      "offlineInference": installed, "imageToImage": false])
+                      "offlineInference": installed, "imageToImage": false,
+                      "downloadStatus": download.status, "downloadedBytes": download.downloaded, "totalBytes": download.total,
+                      "downloadPercent": download.total > 0 ? Int(Double(download.downloaded) / Double(download.total) * 100) : 0,
+                      "backgroundSessionEnabled": download.backgroundCapable])
     }
 
     @objc public func installModel(_ call: CAPPluginCall) {
@@ -174,6 +527,10 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let token = "model-install"
+        guard !operationIsActive(token) else {
+            call.reject("A Stable Diffusion download is already running.", "MODEL_INSTALL_IN_PROGRESS")
+            return
+        }
         let operationToken = UUID()
         let cancelFlag = ImageCancellation()
         let startGate = OperationStartGate()
@@ -185,6 +542,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
                 let size = try await self.installModelFiles(cancellation: cancelFlag)
                 await MainActor.run { call.resolve(["installed": true, "modelId": self.modelID, "downloadedBytes": size]) }
             } catch is CancellationError {
+                _ = BackgroundModelDownloads.shared.discardCancelledInstall()
                 await MainActor.run { call.reject("Model download was cancelled. The installed model was preserved.", "CANCELLED") }
             } catch {
                 await MainActor.run { call.reject("Could not install the local image model: \(error.localizedDescription)", "MODEL_INSTALL_FAILED") }
@@ -248,7 +606,9 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc public func cancel(_ call: CAPPluginCall) {
         let id = call.getString("conversationId") ?? "model-install"
-        call.resolve(["cancelled": cancelOperation(id)])
+        var cancelled = cancelOperation(id)
+        if id == "model-install", !cancelled { cancelled = BackgroundModelDownloads.shared.discardCancelledInstall() }
+        call.resolve(["cancelled": cancelled])
     }
 
     @available(iOS 16.2, *)
@@ -314,41 +674,32 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func installModelFiles(cancellation: ImageCancellation) async throws -> Int64 {
         let componentItems = try await fetchManifest()
+        let downloads = BackgroundModelDownloads.shared
+        let staging = try downloads.prepare(revision: revision, files: componentItems)
         let total = componentItems.reduce(Int64(0)) { $0 + $1.size }
+        let remaining = downloads.remainingBytes()
         let fs = try FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
         let free = (fs[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
-        guard free > total + 500_000_000 else { throw NSError(domain: "JarvisLocalImage", code: 5, userInfo: [NSLocalizedDescriptionKey: "Not enough free storage. The model requires about \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file)) plus temporary download space."]) }
-        let staging = supportDirectory.appendingPathComponent("Models/.\(modelID)-installing-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
-        var completed: Int64 = 0
+        guard free > remaining + 500_000_000 else { throw NSError(domain: "JarvisLocalImage", code: 5, userInfo: [NSLocalizedDescriptionKey: "Not enough free storage to resume the remaining \(ByteCountFormatter.string(fromByteCount: remaining, countStyle: .file)) of the model and preserve the safety reserve."]) }
         do {
+            let initial = downloads.snapshot()
+            publishModelDownloadProgress(downloaded: initial.downloaded, total: total, status: initial.status)
             for item in componentItems {
                 try checkInstallCancellation(cancellation)
                 let target = staging.appendingPathComponent(item.destination).standardizedFileURL
                 guard target.path.hasPrefix(staging.standardizedFileURL.path + "/") else { throw NSError(domain: "JarvisLocalImage", code: 6, userInfo: [NSLocalizedDescriptionKey: "The model manifest contained an invalid path."]) }
                 try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                var parts = URLComponents(string: "https://huggingface.co/\(repo)/resolve/\(revision)/\(item.source)")!
-                parts.queryItems = [URLQueryItem(name: "download", value: "true")]
-                let completedBeforeFile = completed
-                let progressDelegate = ModelDownloadProgress { written, _ in
-                    let current = completedBeforeFile + written
-                    DispatchQueue.main.async { self.notifyListeners("localImageProgress", data: ["percent": Int(Double(current) / Double(max(1, total)) * 100), "completedBytes": current, "totalBytes": total, "stage": "download"]) }
-                }
-                let (download, response) = try await withTaskCancellationHandler {
-                    try await withCheckedThrowingContinuation { continuation in
-                        progressDelegate.start(parts.url!, continuation: continuation, cancellation: cancellation)
+                let downloaded: URL
+                if let completed = downloads.completedFile(for: item) {
+                    downloaded = completed
+                } else {
+                    downloaded = try await downloads.download(item, revision: revision, cancellation: cancellation) { [weak self] amount, totalBytes, status in
+                        self?.publishModelDownloadProgress(downloaded: amount, total: totalBytes, status: status)
                     }
-                } onCancel: {
-                    cancellation.cancel()
                 }
-                defer { try? FileManager.default.removeItem(at: download) }
                 try checkInstallCancellation(cancellation)
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw NSError(domain: "JarvisLocalImage", code: 7, userInfo: [NSLocalizedDescriptionKey: "The model repository returned an unsuccessful file response."]) }
-                try verify(download, item: item)
-                try FileManager.default.moveItem(at: download, to: target)
-                let completedAfterFile = completed + item.size
-                completed = completedAfterFile
-                DispatchQueue.main.async { self.notifyListeners("localImageProgress", data: ["percent": Int(Double(completedAfterFile) / Double(max(1, total)) * 100), "completedBytes": completedAfterFile, "totalBytes": total, "stage": "download"]) }
+                do { try verify(downloaded, item: item) }
+                catch { downloads.invalidateCompletedFile(item); throw error }
             }
             try checkInstallCancellation(cancellation)
             try validateAndLoadModel(at: staging)
@@ -360,10 +711,10 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             if FileManager.default.fileExists(atPath: modelDirectory.path) { try FileManager.default.moveItem(at: modelDirectory, to: previous) }
             do { try FileManager.default.moveItem(at: staging, to: modelDirectory); try? FileManager.default.removeItem(at: previous) }
             catch { if FileManager.default.fileExists(atPath: previous.path) { try? FileManager.default.moveItem(at: previous, to: modelDirectory) }; throw error }
-            return completed
+            downloads.clearInstalledState()
+            return total
         } catch {
-            try? FileManager.default.removeItem(at: staging)
-            if cancellation.isCancelled || error is CancellationError { throw CancellationError() }
+            if cancellation.isCancelled || error is CancellationError { _ = downloads.discardCancelledInstall(); throw CancellationError() }
             throw error
         }
     }
@@ -371,6 +722,18 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     private func checkInstallCancellation(_ cancellation: ImageCancellation) throws {
         try Task.checkCancellation()
         if cancellation.isCancelled { throw CancellationError() }
+    }
+
+    private func operationIsActive(_ id: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return operationTokens[id] != nil
+    }
+
+    private func publishModelDownloadProgress(downloaded: Int64, total: Int64, status: String) {
+        let percent = total > 0 ? min(100, Int(Double(downloaded) / Double(total) * 100)) : 0
+        DispatchQueue.main.async {
+            self.notifyListeners("localImageProgress", data: ["percent": percent, "completedBytes": downloaded, "totalBytes": total, "stage": "download", "downloadStatus": status, "backgroundSessionEnabled": true])
+        }
     }
 
     @available(iOS 16.2, *)

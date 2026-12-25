@@ -11,6 +11,7 @@ import { getImageQuota, reserveImageGeneration, completeImageGeneration, release
 import { generateImageForConversation, ImageQuotaExceededError, ImageQuotaCommitError, ImagePersistenceError } from './services/image-generation'
 import { editNativeVideo, inspectNativeVideo, parseNativeVideoEditRequest, planNativeVideoEdit, type NativeVideoEditPlan } from './services/native-video'
 import { parseImageIntent } from './services/image-intents'
+import { computerControlLanguage, computerControlReply } from './services/computer-control'
 import { deleteGeneratedImages, loadGeneratedImages, saveGeneratedImage, type GeneratedImage } from './services/generated-images'
 import { buildConversationContext, cleanTextForSpeech, conversationRouteFor, LANGUAGE_DIRECTIVE, transitionVoiceState } from './services/conversation'
 import { recommendModels } from './services/model-manager'
@@ -37,7 +38,7 @@ import { importKnowledgeFile, recognizeImageText } from './services/knowledge-im
 import { imageProviderSupportsVision, MAX_HOME_ATTACHMENTS, MAX_HOME_IMAGE_BYTES } from './services/home-attachments'
 import { professionalizeLocalImagePrompt, type LocalImageMode } from './services/local-image-prompt'
 import { parseNavigationIntent } from './services/navigation-intents'
-import { naturalConversationFailure, routeConversationIntent, taskModeForIntent, transitionTaskMode, type ConversationTaskMode } from './services/intent-router'
+import { naturalConversationFailure, routeConversationIntent, shouldRunVideoEditWorkflow, taskModeForIntent, transitionTaskMode, type ConversationTaskMode } from './services/intent-router'
 import { approvedLearningInstruction, detectLearningFeedback, getLearningActorId, learningSkillForDot, proposeLearningStrategy, recordLearningOutcome, strategyForFeedback } from './services/learning'
 import { deleteAllConversationAttachments, deleteConversationAttachments, loadAllConversationAttachments, loadConversationAttachments, saveConversationAttachments, type ConversationAttachmentSet, type StoredConversationDocument, type StoredConversationImage, type StoredConversationVideo } from './services/conversation-attachments'
 import './ios-app.css'
@@ -65,6 +66,9 @@ export function IOSApp() {
   const [workflows, setWorkflows] = useState<Workflow[]>(loadWorkflows)
   const [documents, setDocuments] = useState<KnowledgeDocument[]>(loadDocuments)
   const [selectedDot, setSelectedDot] = useState<DotId>(settings.selectedDot)
+  const [activeHomeDot, setActiveHomeDot] = useState<DotId | 'chat'>(() => {
+    try { const saved = localStorage.getItem('jarvis.chat.active-dot.v1'); return saved === 'chat' || DOTS.some(dot => dot.id === saved) ? saved as DotId | 'chat' : 'chat' } catch { return 'chat' }
+  })
   const [draft, setDraft] = useState('')
   const [chatImages, setChatImages] = useState<ChatImage[]>([])
   const cameraInputRef = useRef<HTMLInputElement>(null)
@@ -447,7 +451,7 @@ export function IOSApp() {
       hasAttachedDocument: attachedDocuments.length > 0 || !!savedAttachments?.documents.length,
       hasDocumentLibrary: documents.length > 0,
       hasVideo: currentVideoSet.length > 0,
-      hasImageContext: attachments.length > 0 || generatedImages.some(image => image.conversationId === base.id && image.userId === imageUserId),
+      hasImageContext: attachments.length > 0 || !!savedAttachments?.images.length || generatedImages.some(image => image.conversationId === base.id && image.userId === imageUserId),
       previousMessages: base.messages,
       activeMode: pendingVideoPlan?.conversationId === base.id ? 'ACTIVE_VIDEO_TASK' : taskModes.current.get(base.id) || 'NORMAL_CHAT',
     })
@@ -459,6 +463,12 @@ export function IOSApp() {
         setPendingVideoPlan(null)
         if (savedAttachments) { const cleared = { ...savedAttachments, pendingVideoPlan: undefined, savedAt: Date.now() }; attachmentContext.current.set(base.id, cleared); void saveConversationAttachments(cleared).catch(() => {}) }
       }
+    }
+    if (routedIntent.kind === 'VIDEO_IMPORT') {
+      if (base.id === conversation.id) setTab('video-studio')
+      setDraft('')
+      void chooseNativeVideos()
+      return
     }
     const pending = pendingVideoPlan?.conversationId === base.id ? pendingVideoPlan : null
     if (pending && /^(?:yes|approve|approved|do it|render|go ahead|հաստատում եմ|կատարիր|да|подтверждаю|делай)(?:[.!\s]*)$/iu.test(textPrompt)) {
@@ -517,13 +527,15 @@ export function IOSApp() {
       persistConversation({ ...base, messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', 'The proposed video edit was cancelled. No export was started.')], updatedAt: Date.now() })
       setDraft(''); return
     }
-    const editPlan = !regenerate && !live ? parseNativeVideoEditRequest(textPrompt) : undefined
-    const videoEditIntent = !regenerate && !live && (routedIntent.kind === 'VIDEO_EDIT' || /\b(?:video|clip|footage)\b.*\b(?:edit|make|turn|convert|trim|cut|speed|bright|dark|black|white|sepia|cinematic|blur|sharpen|contrast|saturat|vignette)\b|\b(?:edit|make|turn|convert|trim|cut|speed|bright|dark|black|white|sepia|cinematic|blur|sharpen|contrast|saturat|vignette)\b.*\b(?:video|clip|footage|it)\b/iu.test(textPrompt))
-    if ((editPlan || videoEditIntent) && !currentVideoSet.length) {
+    const imageWorkflowIntent = routedIntent.kind === 'IMAGE_GENERATION' || routedIntent.kind === 'IMAGE_EDIT'
+    const editPlan = !imageWorkflowIntent && !regenerate && !live ? parseNativeVideoEditRequest(textPrompt) : undefined
+    const videoEditIntent = !imageWorkflowIntent && !regenerate && !live && (routedIntent.kind === 'VIDEO_EDIT' || /\b(?:video|clip|footage)\b.*\b(?:edit|make|turn|convert|trim|cut|speed|bright|dark|black|white|sepia|cinematic|blur|sharpen|contrast|saturat|vignette)\b|\b(?:edit|make|turn|convert|trim|cut|speed|bright|dark|black|white|sepia|cinematic|blur|sharpen|contrast|saturat|vignette)\b.*\b(?:video|clip|footage|it)\b/iu.test(textPrompt))
+    const useVideoEditWorkflow = shouldRunVideoEditWorkflow(routedIntent, !!editPlan || videoEditIntent)
+    if (useVideoEditWorkflow && !currentVideoSet.length) {
       const response = 'Attach a video to this conversation first. JARVIS will show the supported edit plan and wait for approval before rendering.'
       persistConversation({ ...base, title: base.messages.length ? base.title : textPrompt.slice(0, 48), messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', response)], updatedAt: Date.now() }); setDraft(''); return
     }
-    if (currentVideoSet.length && (editPlan || videoEditIntent)) {
+    if (currentVideoSet.length && useVideoEditWorkflow) {
       if (!Capacitor.isNativePlatform()) {
         persistConversation({ ...base, messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', 'This video edit requires the native JARVIS iPhone app. The browser build cannot render video.')], updatedAt: Date.now() }); setDraft(''); return
       }
@@ -641,14 +653,7 @@ export function IOSApp() {
     const detectedImageIntent = !regenerate && !live ? parseImageIntent(textPrompt, requestImages.length > 0 || generatedImages.some(image => image.conversationId === base.id && image.userId === imageUserId)) : null
     const imageIntent = routedIntent.kind === 'IMAGE_GENERATION' ? 'generate' : routedIntent.kind === 'IMAGE_EDIT' ? detectedImageIntent === 'edit' ? 'edit' : null : null
     if (imageIntent) {
-      const cloudImageProvider = !requestedImageProvider && ['openai', 'gemini', 'claude', 'deepseek', 'grok'].includes(settings.provider)
-      const useGemini = requestedImageProvider ? requestedImageProvider === 'gemini' : settings.provider === 'gemini'
-      if (cloudImageProvider && !useGemini) {
-        const response = `${settings.provider} image generation is not implemented in JARVIS. Select Local iPhone or explicitly select Gemini in Settings.`
-        persistConversation({ ...base, title: base.messages.length ? base.title : textPrompt.slice(0, 48), messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', response)], updatedAt: Date.now() })
-        setDraft('')
-        return
-      }
+      const useGemini = requestedImageProvider === 'gemini'
       if (!useGemini) {
         try {
           if (!Capacitor.isNativePlatform()) throw new Error('Local image generation requires the native iPhone app.')
@@ -742,7 +747,7 @@ export function IOSApp() {
       } finally { if (abortRef.current === controller) { setBusy(false); setActivity(''); abortRef.current = null } }
       return
     }
-    const routedDot: Partial<Record<typeof routedIntent.kind, DotId>> = { DOCUMENT_READ: 'research', DOCUMENT_SEARCH: 'research', DOCUMENT_SUMMARIZE: 'research', WEB_RESEARCH: 'research', CODE_TASK: 'code', BUSINESS_TASK: 'business', SECURITY_TASK: 'security', COMPUTER_CONTROL: 'computer', PERSONAL_ASSISTANT: 'personal', VIDEO_EDIT: 'jarvis' }
+    const routedDot: Partial<Record<string, DotId>> = { DOCUMENT_READ: 'research', DOCUMENT_SEARCH: 'research', DOCUMENT_SUMMARIZE: 'research', WEB_RESEARCH: 'research', CODE_TASK: 'code', BUSINESS_TASK: 'business', SECURITY_TASK: 'security', COMPUTER_CONTROL: 'computer', PERSONAL_ASSISTANT: 'personal', VIDEO_EDIT: 'jarvis' }
     const requestDot = resetToChat ? undefined : base.dot === 'chat' ? DOTS.find(dot => dot.id === routedDot[routedIntent.kind]) : DOTS.find(dot => dot.id === base.dot)
     const activeResume = resumeDraft?.conversationId === base.id && resumeDraft.stage !== 'ready'
     if (!regenerate && !live && base.dot === 'chat' && requestImages.length === 0 && (activeResume || isResumeRequest(prompt))) { await handleResumeTurn(prompt, base); return }
@@ -805,6 +810,12 @@ export function IOSApp() {
       else if (navigationIntent.kind === 'video-studio') setTab('video-studio')
       else if (navigationIntent.kind === 'learning') setTab('learning')
       else if (navigationIntent.kind === 'chat') openConversation()
+      return
+    }
+    if (routedIntent.kind === 'COMPUTER_CONTROL') {
+      const response = computerControlReply(computerControlLanguage(textPrompt, settings.language))
+      persistConversation({ ...current, messages: [...current.messages, makeMessage('assistant', response, 'computer')], updatedAt: Date.now() })
+      setBusy(false); setActivity(''); abortRef.current = null
       return
     }
     const command = parseCommand(prompt)
@@ -1188,19 +1199,22 @@ export function IOSApp() {
     setTab(dot === 'chat' ? 'conversation' : 'dot-chat'); setShowConversationHistory(false)
     void send(text, false, false, undefined, fresh, chatImages, chatFiles)
   }
-  const askFromHome = (text: string, dot: DotId | 'chat') => {
+  const askFromHome = (text: string, dot: DotId | 'chat', imageMode: LocalImageMode = 'fast') => {
     if (busy || activity) return
     const base = conversation.dot === dot ? conversation : newConversation(dot)
     if (dot !== 'chat') { setSelectedDot(dot); setSettings(old => ({ ...old, selectedDot: dot })) }
     setTab('home')
-    void send(text, false, false, undefined, base, chatImages, chatFiles)
+    void send(text, false, false, undefined, base, chatImages, chatFiles, undefined, imageMode)
+  }
+  const changeHomeDot = (dot: DotId | 'chat') => {
+    setActiveHomeDot(dot)
+    try { localStorage.setItem('jarvis.chat.active-dot.v1', dot) } catch { /* active mode remains available for this session */ }
+    if (dot !== 'chat') { setSelectedDot(dot); setSettings(old => ({ ...old, selectedDot: dot })) }
   }
 
   const nav = [
     { id: 'home' as const, label: 'Chat', icon: MessageCircle },
-    { id: 'dots' as const, label: 'Dots', icon: Bot },
     { id: 'integrations' as const, label: 'Connections', icon: Plug },
-    { id: 'video-studio' as const, label: 'Video', icon: Film },
     { id: 'settings' as const, label: 'Settings', icon: Settings },
   ]
 
@@ -1213,7 +1227,7 @@ export function IOSApp() {
     <input ref={documentInputRef} hidden type="file" accept=".pdf,.docx,.txt,.csv,.xlsx,.xls,.pptx,.json,.md,.markdown" multiple onChange={event => { void addHomeDocuments(event.target.files); event.currentTarget.value = '' }} />
     {tab !== 'home' && tab !== 'integrations' && <header className="mobile-header"><div className="mobile-brand"><span className="mobile-mark"><span/></span><div><strong>JARVIS</strong><small>PERSONAL INTELLIGENCE</small></div></div><span className={`mobile-provider-dot ${activeProviderReady ? 'ready' : ''}`} title={activeProviderDetail}/></header>}
     <main key={tab} className={`mobile-content ${tab === 'conversation' || tab === 'dot-chat' ? 'is-chat' : ''}`}>
-    {tab === 'home' && <HomeScreen name={settings.userName} busy={busy || !!activity} initialAgent={conversation.dot} phase={voiceState === 'listening' ? 'listening' : voiceState === 'speaking' ? 'speaking' : busy ? activity.toLowerCase().includes('working') || activity.toLowerCase().includes('execut') ? 'executing' : 'thinking' : 'idle'} activity={activity} imageQuotaText={imageQuotaMessage} generatedImages={generatedImages} onRegenerateImage={image => { const provider = image.model === 'sd15-coreml-split-einsum' ? 'local' : 'gemini'; void send(`Generate a variation of the previous image based on this prompt: ${image.prompt}`, false, false, undefined, conversation, chatImages, chatFiles, provider) }} onGenerateImage={(prompt, provider, mode) => { void send(prompt, false, false, undefined, conversation, [], [], provider, mode) }} onCancelImage={stop} messages={conversation.messages} historyCount={conversations.filter(item => item.dot === 'chat').length} onHistory={() => { openConversation(); setShowConversationHistory(true) }} onAsk={askFromHome} onVoice={dot => { const base = conversation.dot === dot ? conversation : newConversation(dot); setConversation(base); if (dot !== 'chat') setSelectedDot(dot); setVoiceLive(true) }} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} onCamera={() => void capturePhoto()} onPhotos={() => void chooseNativePhotos()} onVideos={() => void chooseNativeVideos()} onFiles={() => fileInputRef.current?.click()} onDocuments={() => documentInputRef.current?.click()} imagePreviews={chatImages} filePreviews={chatFiles} videoPreviews={chatVideos.map(video => ({ ...video, src: video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`, poster: video.thumbnail }))} notice={error || activity} onRemoveImage={removeHomeImage} onRemoveFile={removeHomeFile} onRemoveVideo={removeHomeVideo} />}
+    {tab === 'home' && <HomeScreen name={settings.userName} busy={busy || !!activity} initialAgent={activeHomeDot} onActiveDotChange={changeHomeDot} onTeamCommand={task => { setSkydiveTask(task); setTab('skydive') }} phase={voiceState === 'listening' ? 'listening' : voiceState === 'speaking' ? 'speaking' : busy ? activity.toLowerCase().includes('working') || activity.toLowerCase().includes('execut') ? 'executing' : 'thinking' : 'idle'} activity={activity} imageQuotaText={imageQuotaMessage} generatedImages={generatedImages} onRegenerateImage={image => { const provider = image.model === 'sd15-coreml-split-einsum' ? 'local' : 'gemini'; void send(`Generate a variation of the previous image based on this prompt: ${image.prompt}`, false, false, undefined, conversation, chatImages, chatFiles, provider) }} onGenerateImage={(prompt, provider, mode) => { void send(prompt, false, false, undefined, conversation, [], [], provider, mode) }} onCancelImage={stop} messages={conversation.messages} historyCount={conversations.filter(item => item.dot === 'chat').length} onHistory={() => { openConversation(); setShowConversationHistory(true) }} onAsk={askFromHome} onVoice={dot => { const base = conversation.dot === dot ? conversation : newConversation(dot); setConversation(base); if (dot !== 'chat') setSelectedDot(dot); setVoiceLive(true) }} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} onCamera={() => void capturePhoto()} onPhotos={() => void chooseNativePhotos()} onVideos={() => void chooseNativeVideos()} onFiles={() => fileInputRef.current?.click()} onDocuments={() => documentInputRef.current?.click()} imagePreviews={chatImages} filePreviews={chatFiles} videoPreviews={chatVideos.map(video => ({ ...video, src: video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`, poster: video.thumbnail }))} notice={error || activity} onRemoveImage={removeHomeImage} onRemoveFile={removeHomeFile} onRemoveVideo={removeHomeVideo} />}
       {tab === 'assistant' && <AssistantScreen memories={memories} setMemories={setMemories} tasks={tasks} setTasks={setTasks} notes={notes} setNotes={setNotes} workflows={workflows} setWorkflows={setWorkflows} documents={documents} setDocuments={setDocuments} ask={askNewChat} speak={text => { void speak(text) }} onPhoneActions={() => setTab('phone')} startPage={assistantStartPage} />}
       {tab === 'dots' && <section className="mobile-page dots-home">
         <div className="dots-status-line"><span className="mobile-eyebrow">JARVIS INTELLIGENCE</span><span className={`availability-pill ${activeProviderReady ? 'online' : 'offline'}`}><i/>{activeProviderBadge}</span></div>

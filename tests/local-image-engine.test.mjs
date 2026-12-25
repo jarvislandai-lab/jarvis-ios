@@ -38,13 +38,14 @@ test('model install is on demand, pinned, size checked, SHA-256 verified and ato
   assert.match(native, /actual == item\.sha256/)
   assert.match(native, /unique\.count == 27, expectedComponentsPresent/)
   assert.match(native, /five files for each of five model components/)
-  assert.match(native, /\^\[0-9a-f\]\{64\}\$/)
   assert.match(native, /item\.lfs\?\.oid \?\? self\.sha256ForRegularFiles\[item\.path\]/)
   assert.match(native, /files\.allSatisfy\(\{ \$0\.size > 0/)
   assert.match(native, /item\.size/)
   assert.match(native, /Models\/\\\(modelID\)/)
   assert.match(native, /moveItem\(at: staging, to: modelDirectory\)/)
-  assert.match(native, /try\? FileManager\.default\.removeItem\(at: staging\)/)
+  assert.match(native, /moveItem\(at: modelDirectory, to: previous\)/)
+  assert.match(native, /PersistedModelInstall\(revision:/)
+  assert.match(native, /JSONEncoder\(\)\.encode\(state\)\.write\(to: stateURL, options: \.atomic\)/)
   assert.match(native, /UnetChunk1\.mlmodelc/)
   assert.match(native, /UnetChunk2\.mlmodelc/)
   assert.match(native, /VAEEncoder\.mlmodelc/)
@@ -53,15 +54,29 @@ test('model install is on demand, pinned, size checked, SHA-256 verified and ato
   assert.doesNotMatch(native, /\.mlmodelc.*Resources|Bundle\.main.*model/i)
 })
 
-test('model-install cancellation reaches the active URLSession download and removes staging safely', async () => {
+test('background model downloads restore after relaunch, reconcile tasks and retry expired signed URLs', async () => {
   const native = await readFile(nativePath, 'utf8')
-  assert.match(native, /cancellation\[id\] = cancelFlag/)
+  const appDelegate = await readFile(new URL('../ios/App/App/AppDelegate.swift', import.meta.url), 'utf8')
+  assert.match(native, /URLSessionConfiguration\.background\(withIdentifier: Self\.sessionIdentifier\)/)
+  assert.match(native, /sessionSendsLaunchEvents = true/)
+  assert.match(native, /func restore\(completionHandler:/)
+  assert.match(native, /session\.getAllTasks \{ tasks in self\.reconcile\(tasks\) \}/)
+  assert.match(native, /func reconcile\(_ tasks: \[URLSessionTask\]\)/)
+  assert.match(native, /retryExpired\(_ item:/)
+  assert.match(native, /\[403, 404, 410\]/)
+  assert.match(native, /urlSessionDidFinishEvents\(forBackgroundURLSession/)
+  assert.match(appDelegate, /BackgroundModelDownloads\.shared\.restore\(\)/)
+  assert.match(appDelegate, /handleEventsForBackgroundURLSession/)
+})
+
+test('model-install cancellation cancels active downloads and discards only the incomplete staging install', async () => {
+  const native = await readFile(nativePath, 'utf8')
   assert.match(native, /private var activeDownload: URLSessionDownloadTask\?/)
   assert.match(native, /task\?\.cancel\(\)/)
   assert.match(native, /cancellation\.bind\(task\)/)
-  assert.match(native, /cancellation\.cancel\(\)/)
-  assert.match(native, /withTaskCancellationHandler/)
+  assert.match(native, /cancelFlag\?\.cancel\(\)/)
   assert.match(native, /private func checkInstallCancellation/)
+  assert.match(native, /discardCancelledInstall\(\)/)
   assert.match(native, /Model download was cancelled\. The installed model was preserved\./)
 })
 
@@ -88,39 +103,31 @@ test('local image operation registration is nonblocking, cancellation-safe, and 
   assert.match(native, /return task != nil \|\| cancelFlag != nil/)
 })
 
-test('download success unbinds its URLSession task and transfers the temporary file to the caller', async () => {
+test('download success verifies and moves the temporary file, records completion and starts the next file', async () => {
   const native = await readFile(nativePath, 'utf8')
-  assert.match(native, /finish\(\.success\(\(file, response\)\), downloadTask: task as\? URLSessionDownloadTask\)/)
-  assert.match(native, /if let downloadTask \{ cancellation\?\.unbind\(downloadTask\) \}/)
-  assert.match(native, /let temporaryFile = self\.completedFile; self\.completedFile = nil/)
-  assert.match(native, /if case \.failure = result, let temporaryFile/)
+  assert.match(native, /try verifyDownloadedFile\(location, item: item\)/)
+  assert.match(native, /moveItem\(at: location, to: destination\)/)
+  assert.match(native, /next\.completedFiles\.insert\(item\.source\)/)
+  assert.match(native, /scheduleNextPendingDownload\(revision: state\.revision\)/)
+  assert.match(native, /cancellation\?\.unbind\(downloadTask\)/)
+  assert.match(native, /complete\(item\.source, with: \.success\(destination\)\)/)
 })
 
 test('download cancellation cancels the active task and completion reports the error path', async () => {
   const native = await readFile(nativePath, 'utf8')
   assert.match(native, /func cancel\(\)[\s\S]*?task\?\.cancel\(\)/)
   assert.match(native, /func bind\(_ task: URLSessionDownloadTask\)[\s\S]*?if shouldCancel \{ task\.cancel\(\) \}/)
-  assert.match(native, /if let error \{ finish\(\.failure\(error\), downloadTask: task as\? URLSessionDownloadTask\); return \}/)
-  assert.match(native, /if let downloadTask \{ cancellation\?\.unbind\(downloadTask\) \}/)
+  assert.match(native, /func urlSession\(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error\?\)/)
+  assert.match(native, /guard let error, let key = task\.taskDescription else \{ return \}/)
+  assert.match(native, /cancellation\?\.unbind\(downloadTask\)/)
+  assert.match(native, /complete\(source, with: \.failure\(error\)\)/)
 })
 
-test('failed downloads remove a moved temporary file and clear delegate lifecycle references', async () => {
+test('background completion delivers the iOS relaunch callback once', async () => {
   const native = await readFile(nativePath, 'utf8')
-  const finish = native.slice(native.indexOf('private func finish(_ result:'), native.indexOf('\n}\n\n/// Native'))
-  assert.match(finish, /self\.continuation = nil/)
-  assert.match(finish, /self\.session = nil/)
-  assert.match(finish, /self\.task = nil/)
-  assert.match(finish, /self\.cancellation = nil/)
-  assert.match(finish, /self\.completedFile = nil/)
-  assert.match(finish, /if case \.failure = result, let temporaryFile \{ try\? FileManager\.default\.removeItem\(at: temporaryFile\) \}/)
-})
-
-test('delegate resumes its checked continuation exactly once across callback races', async () => {
-  const native = await readFile(nativePath, 'utf8')
-  const finish = native.slice(native.indexOf('private func finish(_ result:'), native.indexOf('\n}\n\n/// Native'))
-  assert.match(finish, /lock\.lock\(\)[\s\S]*?guard let continuation = self\.continuation else/)
-  assert.match(finish, /self\.continuation = nil[\s\S]*?lock\.unlock\(\)/)
-  assert.equal((finish.match(/continuation\.resume\(with: result\)/g) || []).length, 1)
+  const callback = native.slice(native.indexOf('func urlSessionDidFinishEvents'), native.indexOf('private func retryExpired'))
+  assert.match(callback, /backgroundCompletionHandler = nil/)
+  assert.match(callback, /DispatchQueue\.main\.async \{ handler\(\) \}/)
 })
 
 test('native inference has real cancellation, step progress, memory guard and persistent verified PNG output', async () => {
@@ -141,7 +148,7 @@ test('native inference has real cancellation, step progress, memory guard and pe
 test('chat uses native generation for the default on-device provider and keeps Gemini explicit', async () => {
   const [app, provider] = await Promise.all([readFile(appPath, 'utf8'), readFile(providerPath, 'utf8')])
   assert.match(app, /generateLocalImage\(/)
-  assert.match(app, /settings\.provider === 'gemini'/)
+  assert.match(app, /const useGemini = requestedImageProvider === 'gemini'/)
   assert.match(app, /Local image-to-image editing is not available yet/)
   assert.match(app, /generateImageForConversation\(/)
   assert.match(provider, /registerPlugin<NativeLocalImage>\('LocalImageGeneration'\)/)
@@ -159,7 +166,7 @@ test('chat composer exposes image studio with local default and explicit Gemini 
   assert.match(home, /Generate Image/)
   assert.match(home, /Cancel image generation/)
   assert.match(app, /onGenerateImage=\{\(prompt, provider, mode\) => \{ void send\(prompt, false, false, undefined, conversation, \[\], \[\], provider, mode\) \}\}/)
-  assert.match(app, /requestedImageProvider \? requestedImageProvider === 'gemini'/)
+  assert.match(app, /const useGemini = requestedImageProvider === 'gemini'/)
 })
 
 test('Fast and Quality modes reach native step and output-size configuration', async () => {

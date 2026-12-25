@@ -20,11 +20,13 @@ test('all seven Dot artworks are bundled local SVG assets with distinct accessib
   assert.match(component, /dot-artwork-fallback/)
 })
 
-test('Dots page, agent selector, workflow, and Dot chat use the shared artwork component', () => {
+test('the chat Dot selector and existing workflow use the shared artwork component', () => {
   const app = readFileSync(resolve(root, 'src/IOSApp.tsx'), 'utf8')
   const home = readFileSync(resolve(root, 'src/screens/HomeScreen.tsx'), 'utf8')
   assert.match(app, /<DotArtwork dot=\{dot\.id\}/)
   assert.match(app, /<DotArtwork dot=\{activeDot\.id\}/)
   assert.match(app, /<DotArtwork dot=\{dot\.id\} label=\{dot\.name\}/)
-  assert.match(home, /<DotArtwork dot=\{agent\.id as DotId\}/)
+  assert.match(home, /DOTS\.map\(item =>/)
+  assert.match(home, /<DotArtwork dot=\{item\.id\} label=\{item\.name\}/)
+  assert.match(home, /className="chat-dot-selector"/)
 })

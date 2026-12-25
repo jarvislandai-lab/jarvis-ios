@@ -13,7 +13,7 @@ const quota = { limit: 3, used: 1, remaining: 2 }
 const request = { prompt: 'Generate a blue robot image', references: [], conversationId: 'conversation-a', userId: 'user-a', messageId: 'assistant-a', model: GEMINI_IMAGE_MODEL_ID }
 const success = { mimeType: 'image/png', dataBase64: Buffer.from('real test image payload').toString('base64'), model: 'gemini-3.1-flash-image' }
 
-test('image requests are distinguished from explanations and edits retain source intent', () => {
+test('image creation phrases win over edit context and ordinary conversation', () => {
   assert.equal(parseImageIntent('How does image generation work?', false), null)
   assert.equal(parseImageIntent('Tonight', false), 'generate')
   assert.equal(parseImageIntent('A beautiful city at night', false), 'generate')
@@ -23,16 +23,32 @@ test('image requests are distinguished from explanations and edits retain source
   assert.equal(parseImageIntent('Thanks', false), null)
   assert.equal(parseImageIntent('Generate a futuristic image of JARVIS', false), 'generate')
   assert.equal(parseImageIntent('Create a professional advertisement for my product', false), 'generate')
+  assert.equal(parseImageIntent('Create an image of a Lamborghini', true), 'generate')
+  assert.equal(parseImageIntent('Generate a photo of a modern house', false), 'generate')
+  assert.equal(parseImageIntent('Make me a picture of a red sports car', true), 'generate')
+  assert.equal(parseImageIntent('Draw a futuristic city', true), 'generate')
+  assert.equal(parseImageIntent('Show me a picture of a mountain lake', true), 'generate')
   assert.equal(parseImageIntent('Change the car to red', true), 'edit')
   assert.equal(parseImageIntent('Make it blue', true), 'edit')
   assert.equal(parseImageIntent('Make it cinematic', true), 'edit')
   assert.equal(parseImageIntent('Change the lighting', true), 'edit')
   assert.equal(parseImageIntent('Make it cinematic', false), null)
   assert.equal(parseImageIntent('Add mountains', false), null)
+  assert.match(professionalizeLocalImagePrompt('Tonight'), /city skyline after dusk/i)
   assert.equal(routeConversationIntent('Tonight').kind, 'IMAGE_GENERATION')
   assert.equal(routeConversationIntent('A beautiful city at night').kind, 'IMAGE_GENERATION')
   assert.equal(routeConversationIntent('Explain why cities use street lights').kind, 'CHAT')
   assert.equal(routeConversationIntent('Make it cinematic', { hasImageContext: true }).kind, 'IMAGE_EDIT')
+})
+
+test('chat submission keeps new image requests on the local image path and stores the returned PNG', async () => {
+  const app = await readFile(new URL('../src/IOSApp.tsx', import.meta.url), 'utf8')
+  assert.match(app, /const useGemini = requestedImageProvider === 'gemini'/)
+  assert.match(app, /const imageWorkflowIntent = routedIntent\.kind === 'IMAGE_GENERATION' \|\| routedIntent\.kind === 'IMAGE_EDIT'/)
+  assert.match(app, /const useVideoEditWorkflow = shouldRunVideoEditWorkflow\(routedIntent, !!editPlan \|\| videoEditIntent\)/)
+  assert.match(app, /generate: input => useGemini \? generateGeminiImage\(input\) : generateLocalImage\(/)
+  assert.match(app, /const saveImage = async \(image: GeneratedImage\) => \{\s*await saveGeneratedImage\(image\)/)
+  assert.match(app, /persistImageAnswer\(result\.image, result\.image\.text\?\.trim\(\) \|\| 'Here is the image generated for this conversation\.'/)
 })
 
 test('short local prompts gain professional detail without replacing the requested subject', () => {
