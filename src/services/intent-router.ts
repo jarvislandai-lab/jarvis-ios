@@ -1,3 +1,4 @@
+import { localizedTask } from './language-intents.ts'
 import { parseImageIntent } from './image-intents.ts'
 import { parseNavigationIntent } from './navigation-intents.ts'
 import { isComputerControlRequest } from './computer-control.ts'
@@ -21,6 +22,9 @@ export function routeConversationIntent(input: string, context: IntentContext = 
 
   if (parseNavigationIntent(text)) return { kind: 'NAVIGATION', resetMode: false, retrieveDocuments: false }
   if (isComputerControlRequest(text)) return { kind: 'COMPUTER_CONTROL', resetMode: false, retrieveDocuments: false }
+  const localized=localizedTask(text,!!context.hasAttachedDocument||!!context.hasDocumentLibrary)
+  if(localized==='DOCUMENT_SUMMARIZE')return {kind:localized,resetMode:false,retrieveDocuments:true,needsDocumentContent:true}
+  if(localized)return {kind:localized,resetMode:false,retrieveDocuments:false}
   const hasImageContext = !!context.hasImageContext
   const image = parseImageIntent(text, hasImageContext)
   if (image === 'generate') return { kind: 'IMAGE_GENERATION', resetMode: false, retrieveDocuments: false }

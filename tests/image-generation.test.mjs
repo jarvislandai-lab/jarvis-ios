@@ -47,7 +47,7 @@ test('chat submission keeps new image requests on the local image path and store
   assert.match(app, /const imageWorkflowIntent = routedIntent\.kind === 'IMAGE_GENERATION' \|\| routedIntent\.kind === 'IMAGE_EDIT'/)
   assert.match(app, /const useVideoEditWorkflow = shouldRunVideoEditWorkflow\(routedIntent, !!editPlan \|\| videoEditIntent\)/)
   assert.match(app, /generate: input => useGemini \? generateGeminiImage\(input\) : generateLocalImage\(/)
-  assert.match(app, /const saveImage = async \(image: GeneratedImage\) => \{\s*await saveGeneratedImage\(image\)/)
+  assert.match(app, /const saveImage = async \(image: GeneratedImage\) => \{\s*if\(!base.temporary\) await saveGeneratedImage\(image\)/)
   assert.match(app, /persistImageAnswer\(result\.image, result\.image\.text\?\.trim\(\) \|\| 'Here is the image generated for this conversation\.'/)
 })
 

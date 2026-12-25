@@ -61,7 +61,7 @@ export function IntegrationsScreen(props: Props) {
   const connectGithub = async () => {
     const controller = new AbortController(); githubAbort.current = controller; setGithubBusy(true); setGithubDeviceCode(null); setNotice('')
     try {
-      const status = await connectGitHub(code => { setGithubDeviceCode(code); void Browser.open({ url: code.verificationUri }) }, controller.signal)
+      const status = await connectGitHub(code => { setGithubDeviceCode(code); void Browser.open({ url: code.verificationUri }).catch(()=>setNotice('The GitHub verification page could not open. Use the displayed URL and code.')) }, controller.signal)
       setGithub(status); setGithubDeviceCode(null)
     } catch (cause) {
       if (!controller.signal.aborted) setNotice(cause instanceof Error ? cause.message : 'GitHub connection failed. No connection was confirmed.')
@@ -75,7 +75,7 @@ export function IntegrationsScreen(props: Props) {
     finally { setGithubBusy(false) }
   }
   return <section className="mobile-page integrations-page">
-    <header className="integrations-head"><div className="integrations-brand"><span><Sparkles size={17}/></span><strong>AgentOS</strong></div><div className="integrations-head-actions"><button onClick={props.onModels} aria-label="Open provider settings"><Cpu size={15}/></button><button onClick={() => setNotice('Integration activity is shown from verified provider and local-library state.')} aria-label="About integration status"><CircleHelp size={15}/></button></div></header>
+    <header className="integrations-head"><div className="integrations-brand"><span><Sparkles size={17}/></span><strong>JARVIS</strong></div><div className="integrations-head-actions"><button onClick={props.onModels} aria-label="Open provider settings"><Cpu size={15}/></button><button onClick={() => setNotice('Integration activity is shown from verified provider and local-library state.')} aria-label="About integration status"><CircleHelp size={15}/></button></div></header>
     <div className="integrations-title-row"><div><h1>Connections</h1><p>{connected} verified · {items.length - connected} available or requiring setup</p></div><span className="integrations-live-mark"><i/></span></div>
     <label className="integrations-search"><Search size={15}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search integrations"/><button type="button" aria-label="Integration filters" onClick={() => setView(view === 'Overview' ? 'AI' : 'Overview')}><Layers3 size={14}/></button></label>
     {view === 'Marketplace' && <label className="integration-category-filter"><span>Category</span><select value={category} onChange={event => setCategory(event.target.value)}><option>All categories</option>{Array.from(new Set(connectionCatalog.map(item => item.category))).map(item => <option key={item}>{item}</option>)}</select></label>}

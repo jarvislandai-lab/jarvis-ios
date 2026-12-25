@@ -56,11 +56,13 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
     }
 
     const draw = (now: number) => {
-      frame = requestAnimationFrame(draw)
+      const staticFrame = reduced.matches || document.documentElement.dataset.reduce === 'true'
+      if (!staticFrame) frame = requestAnimationFrame(draw)
+      if (document.hidden || !el.getClientRects().length) return
       const dt = Math.min((now - last) / 1000, 0.05)
-      if (dt < (reduced.matches ? 0.05 : 0.015)) return
+      if (!staticFrame && dt < (phaseRef.current === 'idle' ? .032 : .015)) return
       last = now
-      const state = phaseRef.current, target = LOOKS[state], still = reduced.matches
+      const state = phaseRef.current, target = LOOKS[state], still = staticFrame
       const mic = state === 'listening' ? signal?.current.level ?? 0 : 0
       level += (mic - level) * (mic > level ? 0.35 : 0.08) // quick to rise, slow to settle
       if (signal && signal.current.pulse) { pulse = Math.min(1, pulse + signal.current.pulse); signal.current.pulse = 0 }
@@ -103,7 +105,13 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
       }
     }
     frame = requestAnimationFrame(draw)
-    return () => cancelAnimationFrame(frame)
+    const restart=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
+    const observer=new MutationObserver(restart)
+    observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-reduce']})
+    const sizeObserver=new ResizeObserver(restart)
+    sizeObserver.observe(el)
+    reduced.addEventListener('change',restart)
+    return ()=>{observer.disconnect();sizeObserver.disconnect();reduced.removeEventListener('change',restart);cancelAnimationFrame(frame)}
   }, [size])
 
   return <canvas ref={canvas} className="voice-blob" style={{ width: size, height: size }} aria-hidden="true" />

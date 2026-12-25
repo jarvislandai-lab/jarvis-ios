@@ -130,7 +130,7 @@ test('background completion delivers the iOS relaunch callback once', async () =
   assert.match(callback, /DispatchQueue\.main\.async \{ handler\(\) \}/)
 })
 
-test('native inference has real cancellation, step progress, memory guard and persistent verified PNG output', async () => {
+test('native inference has real cancellation, step progress, memory guard and verified PNG output without orphan file copies', async () => {
   const native = await readFile(nativePath, 'utf8')
   assert.match(native, /os_proc_available_memory\(\)/)
   assert.match(native, /CancellationError\(\)/)
@@ -140,7 +140,7 @@ test('native inference has real cancellation, step progress, memory guard and pe
   assert.match(native, /GeneratedImages/)
   assert.match(native, /options: \.atomic/)
   assert.match(native, /saved\.starts\(with: Data\(\[0x89, 0x50, 0x4e, 0x47\]\)\)/)
-  assert.match(native, /"filePath": destination\.path/)
+  assert.match(native, /if !temporary \{[\s\S]*temporaryDirectory[\s\S]*defer \{ try\? FileManager.default.removeItem\(at: destination\)/)
   assert.match(native, /pipeline\.unloadResources\(\)/)
   assert.match(native, /disableSafety: true/)
 })
@@ -165,7 +165,7 @@ test('chat composer exposes image studio with local default and explicit Gemini 
   assert.match(home, /value="gemini">Gemini/)
   assert.match(home, /Generate Image/)
   assert.match(home, /Cancel image generation/)
-  assert.match(app, /onGenerateImage=\{\(prompt, provider, mode, options\) => \{ void send\(prompt, false, false, undefined, conversation, \[\], \[\], provider, mode, options\) \}\}/)
+  assert.match(app, /onGenerateImage=\{\(prompt, provider, mode, options\) => \{ void send\(prompt, false, false, undefined, conversation, options\?\.edit\?chatImages:\[\], \[\], provider, mode, options\) \}\}/)
   assert.match(app, /const useGemini = requestedImageProvider === 'gemini'/)
 })
 
@@ -181,7 +181,7 @@ test('preset choices reach native inference without downscaling', async () => {
   for (const seed of ['', '0', '4294967295']) assert.ok(validSeed(seed))
   for (const seed of ['-1','4294967296','1.25','2e3']) assert.equal(validSeed(seed),false)
   assert.match(home, /Object.entries\(presets\)/)
-  assert.match(app, /requestedImageMode: LocalImageMode = 'balanced'/)
+  assert.match(app, /requestedImageMode: LocalImageMode = prefs.quality/)
   assert.match(app, /mode: requestedImageMode/)
   assert.match(provider, /seed: input.seed, negativePrompt: input.negativePrompt/)
   assert.match(native, /mode == "fast" \? 12 : \(mode == "quality" \? 30 : 20\)/)

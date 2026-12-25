@@ -1,4 +1,3 @@
-import { jsPDF } from 'jspdf'
 import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
@@ -63,6 +62,7 @@ async function fontBase64(url: string) {
   return btoa(binary)
 }
 export async function exportResumePdf(content: string, language: ResumeLanguage, format: ResumeFormat, name: string) {
+  const {jsPDF}=await import('jspdf')
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
   const [armFont, cyrFont] = await Promise.all([fontBase64(armenianFontUrl), fontBase64(cyrillicFontUrl)])
   doc.addFileToVFS('NotoSansArmenian.ttf', armFont); doc.addFont('NotoSansArmenian.ttf', 'NotoResumeArmenian', 'normal')

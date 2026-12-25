@@ -10,7 +10,8 @@ export function GeneratedImageCard({ image, onRegenerate }: { image: GeneratedIm
   const [showPrompt, setShowPrompt] = useState(false)
   const source = `data:${image.mimeType};base64,${image.dataBase64}`
   const viewer = useRef<HTMLDialogElement>(null)
-  const open = () => viewer.current?.showModal()
+  const [viewing,setViewing]=useState(false)
+  const open = () => { setViewing(true);viewer.current?.showModal() }
   const save = async (share = true) => {
     try {
       if (!Capacitor.isNativePlatform()) {
@@ -20,14 +21,20 @@ export function GeneratedImageCard({ image, onRegenerate }: { image: GeneratedIm
         link.click()
       } else {
         const path = `JARVIS/Generated Images/jarvis-image-${image.createdAt}.${image.mimeType.split('/')[1] || 'png'}`
-        const result = await Filesystem.writeFile({ path, data: image.dataBase64, directory: Directory.Documents, recursive: true })
-        if (share) await Share.share({ title: 'JARVIS generated image', url: result.uri, dialogTitle: 'Save or share image' })
+        const directory=share?Directory.Cache:Directory.Documents
+        const result = await Filesystem.writeFile({ path, data: image.dataBase64, directory, recursive: true })
+        if (share) {
+          try { await Share.share({ title: 'JARVIS generated image', url: result.uri, dialogTitle: 'Save or share image' }) }
+          finally { await Filesystem.deleteFile({path,directory}) }
+          setStatus('Share sheet closed.')
+          return
+        }
       }
       setStatus(Capacitor.isNativePlatform() ? 'Saved in JARVIS Documents.' : 'Download requested.')
     } catch (cause) { setStatus(cause instanceof Error ? `Could not save image: ${cause.message}` : 'Could not save image.') }
   }
   return <figure className="generated-image-card">
-    <img src={source} alt="Image generated in this JARVIS conversation" loading="lazy" onClick={open}/>
+    <img src={source} alt="Image generated in this JARVIS conversation" loading="lazy" decoding="async" onClick={open}/>
     <figcaption><span>Generated with {image.model}</span><div>
       <button type="button" onClick={open} aria-label="Open generated image full size"><Expand size={14}/></button>
       <button type="button" onClick={() => void save()} aria-label="Save or share generated image"><Share2 size={14}/></button>
@@ -35,9 +42,9 @@ export function GeneratedImageCard({ image, onRegenerate }: { image: GeneratedIm
       <button type="button" onClick={() => setShowPrompt(value => !value)} aria-label="Show image prompt details" aria-expanded={showPrompt}><Info size={14}/></button>
       <button type="button" onClick={() => void save(false)} aria-label="Download generated image"><Download size={14}/></button>
     </div></figcaption>
-    <dialog ref={viewer} className="image-viewer" aria-label="Full size image">
+    <dialog onClose={()=>setViewing(false)} ref={viewer} className="image-viewer" aria-label="Full size image">
       <button onClick={() => viewer.current?.close()} aria-label="Close full size image"><X size={22}/></button>
-      <img src={source} alt={image.prompt}/>
+      {viewing&&<img src={source} decoding="async" alt={image.prompt}/>}
     </dialog>
     {showPrompt && <p className="generated-image-prompt">{image.prompt}
       {image.seed !== undefined && <><br/>{image.width} x {image.height} / {image.steps} steps / Seed {image.seed}</>}

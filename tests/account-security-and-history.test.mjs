@@ -54,7 +54,7 @@ test('account history uses per-user offline storage and a new session starts wit
   const app = await readFile(new URL('../src/IOSApp.tsx', import.meta.url), 'utf8')
   assert.match(storage, /jarvis\.mobile\.conversations\.v2\.\$\{userId\}/)
   assert.match(app, /loadAccountConversations\(accountUser\.id\)/)
-  assert.match(app, /saveConversations\(loaded, accountUser\.id\)/)
+  assert.match(app, /saveConversations\(conversations, accountUser\.id\)/)
   assert.match(app, /setConversation\(newConversation\('chat'\)\)/)
   assert.match(app, /Cloud chat sync is unavailable\. This account’s local history is still available/)
 })

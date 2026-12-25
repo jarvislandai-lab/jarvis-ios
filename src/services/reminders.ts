@@ -1,6 +1,8 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 
 type ReminderPlugin = {
+  downloadAlerts(input:{enabled?:boolean}):Promise<{enabled:boolean}>
+  taskCompleted(input:{id:string}):Promise<{submitted:boolean}>
   requestPermission(): Promise<{ granted: boolean }>
   schedule(input: { id: string; title: string; dueAt: number }): Promise<{ scheduled: boolean }>
   cancel(input: { id: string }): Promise<{ cancelled: boolean }>
@@ -20,4 +22,19 @@ export async function scheduleReminder(id: string, title: string, dueAt: string)
 
 export async function cancelReminder(id: string) {
   if (Capacitor.isNativePlatform()) await NativeReminders.cancel({ id })
+}
+
+export async function requestNotifications(){
+  if(!Capacitor.isNativePlatform()||!(await NativeReminders.requestPermission()).granted)throw new Error('Allow notifications in iPhone Settings.')
+}
+
+export async function downloadAlerts(enabled?:boolean){
+  if(enabled)await requestNotifications()
+  const value=await NativeReminders.downloadAlerts(enabled===undefined?{}:{enabled})
+  return value.enabled
+}
+
+export async function notifyCompleted(id:string){
+  if(!Capacitor.isNativePlatform())return
+  await NativeReminders.taskCompleted({id})
 }

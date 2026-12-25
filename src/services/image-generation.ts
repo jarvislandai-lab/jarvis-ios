@@ -3,7 +3,7 @@ import type { ImageQuota } from './image-quota'
 
 export class ImageQuotaExceededError extends Error {
   readonly code = 'USER_IMAGE_LIMIT_REACHED' as const
-  constructor() { super('You have used all 3 image generations available for your account.'); this.name = 'ImageQuotaExceededError' }
+  constructor() { super('No image generation credits remain for this account.'); this.name = 'ImageQuotaExceededError' }
 }
 export class ImageQuotaCommitError extends Error {
   constructor(options?: ErrorOptions) { super('Supabase did not confirm the image credit. The result was discarded and is not available as a completed generation. Retry after quota service is restored.', options); this.name = 'ImageQuotaCommitError' }

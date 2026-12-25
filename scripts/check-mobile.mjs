@@ -11,6 +11,7 @@ const fixture = `
     import {trackViewport} from '/src/services/viewport.ts'
     import '/src/ios-app.css'
     import '/src/workspace.css'
+    import '/src/design.css'
     trackViewport(true)
     const root = createRoot(document.querySelector('#root'))
     const h = React.createElement
@@ -21,7 +22,7 @@ const fixture = `
         modelChoices:[{label:'Auto',description:'Automatic selection',selected:true,id:'auto'}]}))))
     renderChat(0,'midnight')
   `
-const server = await createServer({ plugins:[{name:'chat-fixture',enforce:'pre',load(id){ if(id.endsWith('/src/main.tsx')) return fixture }}], server: { host: '127.0.0.1', port: 0 } })
+const server = await createServer({cacheDir:'node_modules/.vite-mobile',optimizeDeps:{entries:['src/main.tsx','src/screens/RichText.tsx'],include:['react-markdown','remark-math','remark-gfm','rehype-katex','rehype-highlight','react-dom/client','@capacitor/app','@capacitor/core','@capacitor/camera','@capacitor/browser','@capacitor/filesystem','@capacitor/haptics','@capacitor/share','@supabase/supabase-js','lucide-react','fflate','mammoth','xlsx','jspdf','pdfjs-dist/legacy/build/pdf.mjs']}, plugins:[{name:'chat-fixture',enforce:'pre',load(id){ if(id.endsWith('/src/main.tsx')) return fixture }}], server: { host: '127.0.0.1', port: 0 } })
 await server.listen()
 let browser
 try {
@@ -37,8 +38,16 @@ try {
   await page.evaluate(()=>document.documentElement.style.setProperty('--test-inset','44px'))
   const shot = name => page.screenshot({path:join(tmpdir(),'jarvis-'+name+'.png')})
   await shot('home')
+  await page.evaluate(()=>renderChat(1000,'light'))
+  await page.getByText('Message 999 with details').waitFor()
+  assert.equal(await page.locator('.home-inline-message').count(),40)
+  await page.getByText('Show earlier messages').click()
+  assert.equal(await page.locator('.home-inline-message').count(),80)
+  console.log('Long chat fixture: 1000 messages, 40 mounted initially and 80 after expanding.')
   await page.evaluate(()=>renderChat(30,'light'))
   await page.locator('.home-inline-message').first().waitFor()
+  await field.fill('Hello\nԲարև\nПривет')
+  assert.equal(await field.inputValue(),'Hello\nԲարև\nПривет')
   await field.fill('draft')
   for (const [width,height] of [[320,568],[375,312],[390,470],[844,178],[430,932]]) {
     await page.setViewportSize({width,height})

@@ -8,9 +8,52 @@ public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "JarvisNotifications"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "requestPermission", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "downloadAlerts", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "taskCompleted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "schedule", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
     ]
+
+    private static let downloadSetting = "jarvis.downloadAlerts"
+    private static let downloadID = "jarvis.downloadReady"
+
+    @objc func downloadAlerts(_ call: CAPPluginCall) {
+        if let enabled = call.getBool("enabled") {
+            UserDefaults.standard.set(enabled, forKey: Self.downloadSetting)
+            if !enabled {
+                let center = UNUserNotificationCenter.current()
+                center.removePendingNotificationRequests(withIdentifiers: [Self.downloadID])
+                center.removeDeliveredNotifications(withIdentifiers: [Self.downloadID])
+            }
+        }
+        call.resolve(["enabled": UserDefaults.standard.bool(forKey: Self.downloadSetting)])
+    }
+
+    static func notifyModelDownload() {
+        guard UserDefaults.standard.bool(forKey: downloadSetting) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "JARVIS model download"
+        content.body = "Model files downloaded. Open JARVIS to check installation."
+        let request = UNNotificationRequest(identifier: downloadID, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if error != nil { NSLog("JARVIS could not deliver the model download alert.") }
+        }
+    }
+
+    @objc func taskCompleted(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), UUID(uuidString: id) != nil else {
+            call.reject("A valid task ID is required.")
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "JARVIS"
+        content.body = "Task marked complete."
+        let request = UNNotificationRequest(identifier: "completed." + id, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if error != nil { call.reject("The task completion alert could not be delivered."); return }
+            call.resolve(["submitted": true])
+        }
+    }
 
     @objc func requestPermission(_ call: CAPPluginCall) {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
@@ -34,9 +77,9 @@ public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
             content.title = "JARVIS reminder"
             content.body = title
             content.sound = .default
-            let trigger = UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date), repeats: false)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date), repeats: false)
             let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
+            // Reuse the identifier so iOS replaces the existing reminder on success.
             UNUserNotificationCenter.current().add(request) { error in
                 if let error { call.reject("Reminder could not be scheduled: \(error.localizedDescription)"); return }
                 call.resolve(["scheduled": true])

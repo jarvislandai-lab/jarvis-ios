@@ -15,9 +15,11 @@ async function recognizeText(imageBase64: string) {
 }
 export const recognizeImageText = recognizeText
 
-export async function importKnowledgeFile(file: File): Promise<KnowledgeDocument> {
+export async function importKnowledgeFile(file: File, signal?:AbortSignal): Promise<KnowledgeDocument> {
   const base = { id: crypto.randomUUID(), name: file.name, mimeType: file.type || 'application/octet-stream', bytes: file.size, importedAt: Date.now() }
   try {
+    signal?.throwIfAborted()
+    if (!file.size)throw new Error('Empty documents cannot be imported.')
     if (file.size > MAX_DOCUMENT_BYTES) throw new Error('File exceeds the 20 MB local import limit.')
     const extension = file.name.toLocaleLowerCase().split('.').pop()
     if (!['txt', 'md', 'markdown', 'pdf', 'docx', 'csv', 'json', 'xlsx', 'xls', 'pptx'].includes(extension || '')) throw new Error('Supported formats are PDF, DOCX, XLSX, XLS, PPTX, CSV, JSON, TXT, and Markdown. Legacy DOC and PPT files are not supported.')
@@ -26,37 +28,47 @@ export async function importKnowledgeFile(file: File): Promise<KnowledgeDocument
       const [{ getDocument, GlobalWorkerOptions }, worker] = await Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.mjs?url')])
       GlobalWorkerOptions.workerSrc = worker.default
       const data = await file.arrayBuffer()
-      const pdf = await getDocument({ data }).promise
+      signal?.throwIfAborted()
+      const loading=getDocument({data})
+      const cancel=()=>{void loading.destroy().catch(()=>console.warn('PDF cleanup was interrupted.'))}
+      signal?.addEventListener('abort',cancel,{once:true})
       try {
+        const pdf=await loading.promise
         for (let page = 1; page <= pdf.numPages; page++) {
-          const content = await (await pdf.getPage(page)).getTextContent()
+          signal?.throwIfAborted()
+          const sheet=await pdf.getPage(page)
+          const content = await sheet.getTextContent()
           let text = content.items.map(item => 'str' in item ? item.str : '').join(' ').trim()
           if (!text && Capacitor.isNativePlatform()) {
-            const viewport = (await pdf.getPage(page)).getViewport({ scale: 1.6 })
+            const bounds=sheet.getViewport({scale:1})
+            const scale=Math.min(1.6,3072/Math.max(bounds.width,bounds.height))
+            const viewport=sheet.getViewport({scale})
             const canvas = document.createElement('canvas')
             canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height)
             const context = canvas.getContext('2d')
             if (!context) throw new Error(`Could not render PDF page ${page} for on-device OCR.`)
-            await (await pdf.getPage(page)).render({ canvas, canvasContext: context, viewport }).promise
+            await sheet.render({ canvas, canvasContext: context, viewport }).promise
             text = await recognizeText(canvas.toDataURL('image/jpeg', 0.88).split(',')[1] || '')
             canvas.width = 0; canvas.height = 0
           }
+          sheet.cleanup()
           if (text) pages.push({ text, page })
         }
-      } finally { await pdf.cleanup() }
+      } finally {
+        signal?.removeEventListener('abort',cancel)
+        if(!signal?.aborted)await loading.destroy()
+      }
       if (!pages.length) throw new Error(Capacitor.isNativePlatform() ? 'This PDF contains no readable text, even after on-device OCR.' : 'This PDF is scanned. Open it in the native iOS app to run on-device OCR.')
     } else if (extension === 'docx') {
       const { default: mammoth } = await import('mammoth')
       const data = await file.arrayBuffer()
       const result = await mammoth.extractRawText({ arrayBuffer: data })
-      const html = await mammoth.convertToHtml({ arrayBuffer: data })
-      const structured = document.createElement('div')
-      structured.innerHTML = html.value.replace(/<\/(?:td|th)>/gi, '\t').replace(/<\/tr>/gi, '\n').replace(/<\/p>/gi, '\n')
-      pages.push({ text: structured.textContent?.trim() || result.value })
+      pages.push({text:result.value})
       if (Capacitor.isNativePlatform()) {
         const archive = unzipSync(new Uint8Array(data))
         const media = Object.keys(archive).filter(name => /^word\/media\/[^/]+\.(?:png|jpe?g|tiff?)$/i.test(name)).sort()
         for (const name of media) {
+          signal?.throwIfAborted()
           const text = await recognizeText(bytesToBase64(archive[name]))
           if (text) pages.push({ text: `Text from embedded document image (${name.split('/').pop()}): ${text}` })
         }
@@ -84,6 +96,7 @@ export async function importKnowledgeFile(file: File): Promise<KnowledgeDocument
       }
       const media = Object.keys(archive).filter(name => /^ppt\/media\/[^/]+\.(?:png|jpe?g|tiff?)$/i.test(name)).sort()
       for (const name of media) {
+          signal?.throwIfAborted()
         if (!Capacitor.isNativePlatform()) continue
         const text = await recognizeText(bytesToBase64(archive[name]))
         if (text) pages.push({ text: `Text from embedded presentation image (${name.split('/').pop()}): ${text}` })
@@ -93,6 +106,7 @@ export async function importKnowledgeFile(file: File): Promise<KnowledgeDocument
       pages.push({ text: JSON.stringify(JSON.parse(raw), null, 2) })
     } else if (extension === 'csv') pages.push({ text: await file.text() })
     else pages.push({ text: await file.text() })
+    signal?.throwIfAborted()
     const chunks = pages.flatMap(page => {
       const split = splitDocumentText(page.text, page.page)
       if (!page.page) return split

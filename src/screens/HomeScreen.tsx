@@ -3,7 +3,8 @@ import { Menu, Check, Circle, Square, ArrowUp, AudioLines, BookOpen, Bot, Chevro
 import { DOTS, type ChatMessage, type DotId } from '../services/types'
 import { filterChatCommands, parseChatCommand } from '../services/chat-commands'
 import { VoiceOrb } from './VoiceOrb'
-import { MessageContent } from './MessageContent'
+import { Answer, ChatTools, type Act } from './ChatTools'
+import { labels } from '../services/preferences'
 import { GeneratedImageCard } from './GeneratedImageCard'
 import { DotArtwork } from './DotArtwork'
 import type { GeneratedImage } from '../services/generated-images'
@@ -11,6 +12,10 @@ import { presets, validSeed, type ImageOptions, type LocalImageMode } from '../s
 
 type Props = {
   retryImage?: { prompt: string; engine: 'local' | 'gemini'; options: ImageOptions; mode: LocalImageMode }
+  locale?:keyof typeof labels
+  avatar?:string
+  defaultQuality?:LocalImageMode
+  act?:Act
   initialDraft?: string
   onDraft?: (value: string) => void
   geminiAvailable?: boolean
@@ -23,7 +28,6 @@ type Props = {
   onOpenModelSelector?: () => void
   onSelectModel?: (id: string) => void
   onTemporary?: () => void
-  onUpgrade?: () => void
   onAccount?: () => void
   onTaskMode?: () => void
   busy: boolean
@@ -57,7 +61,9 @@ type Props = {
   onRemoveVideo?: (index: number) => void
 }
 
-export function HomeScreen({ retryImage, initialDraft, onDraft, geminiAvailable, name, modelLabel, modelChoices = [], temporary = false, onMenu, onOpenModelSelector, onSelectModel, onTemporary, onUpgrade, onAccount, onTaskMode, busy, phase = 'idle', historyCount = 0, initialAgent = 'chat', onActiveDotChange, onTeamCommand, messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onGenerateImage, onCancelImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo }: Props) {
+export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,retryImage, initialDraft, onDraft, geminiAvailable, name, modelLabel, modelChoices = [], temporary = false, onMenu, onOpenModelSelector, onSelectModel, onTemporary, onAccount, onTaskMode, busy, phase = 'idle', historyCount = 0, initialAgent = 'chat', onActiveDotChange, onTeamCommand, messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onGenerateImage, onCancelImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo }: Props) {
+  const ui=labels[locale]
+  const [limit,setLimit]=useState(40)
   const [text, updateText] = useState(initialDraft || '')
   const setText = (value: string) => { updateText(value); onDraft?.(value) }
   const composer = useRef<HTMLFormElement>(null)
@@ -90,7 +96,7 @@ export function HomeScreen({ retryImage, initialDraft, onDraft, geminiAvailable,
   const [imagePanelOpen, setImagePanelOpen] = useState(false)
   const [imagePrompt, setImagePrompt] = useState('')
   const [imageProvider, setImageProvider] = useState<'local' | 'gemini'>('local')
-  const [imageMode, setImageMode] = useState<LocalImageMode>('balanced')
+  const [imageMode, setImageMode] = useState<LocalImageMode>(defaultQuality)
   const [dotSelectorOpen, setDotSelectorOpen] = useState(false)
   const [modelSelectorOpen, setModelSelectorOpen] = useState(false)
   const commandQuery = text.match(/^\/([^\s]*)$/)?.[1] ?? ''
@@ -131,7 +137,7 @@ export function HomeScreen({ retryImage, initialDraft, onDraft, geminiAvailable,
     <header className="home-command-head app-topbar">
       <button className="topbar-menu-button" onClick={onMenu} aria-label="Open navigation drawer"><Menu size={21}/></button>
       <div className="topbar-model-wrap"><button className="topbar-model-select" onClick={() => { dismiss(); setModelSelectorOpen(!modelSelectorOpen); onOpenModelSelector?.() }} aria-expanded={modelSelectorOpen}><span>{modelLabel || 'Auto'}</span><ChevronDown size={15}/></button>{modelSelectorOpen && <div className="topbar-model-menu" role="listbox" aria-label="Choose AI model">{(modelChoices || []).map(choice => <button type="button" role="option" aria-selected={!!choice.selected} key={choice.id} disabled={choice.locked} className={choice.selected ? 'selected' : ''} onClick={() => { onSelectModel?.(choice.id); setModelSelectorOpen(false) }}><Bot size={20}/><span><strong>{choice.label}</strong><small>{choice.description}</small></span>{choice.locked ? <small>Off</small> : choice.selected ? <Check size={18}/> : <Circle size={14}/>}</button>)}</div>}</div>
-      <div className="topbar-actions"><button onClick={onTemporary} className={temporary ? 'is-active' : ''} aria-label={temporary ? 'End temporary chat' : 'Start temporary chat'} title="Temporary chat"><Eye size={17}/></button><button className="topbar-avatar" onClick={onAccount} aria-label="Open account menu">{name.trim().slice(0, 1).toUpperCase() || <UserRound size={17}/>}</button></div>
+      <div className="topbar-actions"><button onClick={onTemporary} className={temporary ? 'is-active' : ''} aria-label={temporary ? 'End temporary chat' : 'Start temporary chat'} title="Temporary chat"><Eye size={17}/></button><button className="topbar-avatar" onClick={onAccount} aria-label="Open account menu">{avatar?<img src={avatar} alt=""/>:Array.from(name.trim())[0]?.toUpperCase() || <UserRound size={17}/>}</button></div>
     </header>
     <div className="chat-feed" ref={list} onScroll={event => {
       const node = event.currentTarget
@@ -140,13 +146,20 @@ export function HomeScreen({ retryImage, initialDraft, onDraft, geminiAvailable,
     {!messages.length && !text && <div className="home-command-hero">
       <div className="home-orb-wrap"><VoiceOrb phase={phase === 'executing' ? 'thinking' : phase} size={size}/></div>
       <div className="home-system-status">JARVIS</div>
-      {!text && messages.length === 0 && <div className="home-welcome"><h1>Hello{name ? `, ${name}` : ''}.</h1><p>What would you like to work on?</p></div>}
+      {!text && messages.length === 0 && !imagePreviews.length && !filePreviews.length && !videoPreviews.length && <div className="home-welcome"><h1>{ui[1]}{name ? `, ${name}` : ''}.</h1><p>{ui[2]}</p></div>}
     </div>}
-    {(showConversation || messages.length > 0) && <section className="home-inline-conversation" aria-label="JARVIS conversation"><div className="home-inline-head"><strong>{selected?.name || 'JARVIS'} · CONVERSATION</strong></div><div className="home-inline-messages">{messages.map(message => { const messageImages = message.role === 'user' ? imagePreviews.filter(item => message.text.includes(item.name)) : []; const messageFiles = message.role === 'user' ? filePreviews.filter(item => message.text.includes(item.name)) : []; const messageVideos = videoPreviews.filter(item => message.text.includes(item.name)); const generated = (message.generatedImageIds || []).flatMap(id => { const image = generatedImages.find(item => item.id === id); return image ? [image] : [] }); return <article key={message.id} className={`home-inline-message ${message.role}`}><small>{message.role === 'user' ? 'YOU' : 'JARVIS'}</small><MessageContent text={message.text || (busy ? activity || 'Thinking…' : '')}/>{generated.map(image => <GeneratedImageCard key={image.id} image={image} onRegenerate={onRegenerateImage}/>)}{messageImages.length > 0 && <div className="home-message-attachments">{messageImages.map((item, index) => <img key={`${item.name}-${index}`} src={item.preview} alt={item.name}/>)}</div>}{messageFiles.map((file, index) => <div className="home-message-file" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{(file.bytes / 1024).toFixed(0)} KB · attached document</small></span></div>)}{messageVideos.map(video => <video key={video.id} className="chat-video-preview" src={video.src} poster={video.poster} controls playsInline preload="metadata" aria-label={`Video ${video.name}`} />)}</article> })}{busy && !!messages.at(-1)?.text && <div className="home-inline-thinking">{activity || 'JARVIS is thinking…'}</div>}</div></section>}
+    {(showConversation || messages.length > 0) && <section className="home-inline-conversation" aria-label="JARVIS conversation"><div className="home-inline-head"><strong>{selected?.name || 'JARVIS'} · CONVERSATION</strong></div><div className="home-inline-messages">{messages.length>limit&&<button className="earlier" onClick={()=>{follow.current=false;setLimit(v=>v+40)}}>Show earlier messages</button>}{messages.slice(-limit).map(message => { const messageImages = message.role === 'user' ? imagePreviews.filter(item => message.text.includes(item.name)) : []; const messageFiles = message.role === 'user' ? filePreviews.filter(item => message.text.includes(item.name)) : []; const messageVideos = videoPreviews.filter(item => message.text.includes(item.name)); const generated = (message.generatedImageIds || []).flatMap(id => { const image = generatedImages.find(item => item.id === id); return image ? [image] : [] }); return <article key={message.id} className={`home-inline-message ${message.role}`}><small>{message.role === 'user' ? 'YOU' : 'JARVIS'}</small><Answer streaming={busy&&messages.at(-1)===message} text={message.text || (busy ? activity || 'Thinking…' : '')}/>{generated.map(image => <GeneratedImageCard key={image.id} image={image} onRegenerate={onRegenerateImage}/>)}{messageImages.length > 0 && <div className="home-message-attachments">{messageImages.map((item, index) => <img key={`${item.name}-${index}`} src={item.preview} alt={item.name}/>)}</div>}{messageFiles.map((file, index) => <div className="home-message-file" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{(file.bytes / 1024).toFixed(0)} KB · attached document</small></span></div>)}{messageVideos.map(video => <video key={video.id} className="chat-video-preview" src={video.src} poster={video.poster} controls playsInline preload="metadata" aria-label={`Video ${video.name}`} />)}{act&&!busy&&message.text&&<ChatTools message={message} act={act} temporary={temporary} latest={!retryImage&&messages.at(-1)===message}/>}</article> })}{busy && !!messages.at(-1)?.text && <div className="home-inline-thinking" role="status">{activity || 'JARVIS is thinking…'}</div>}</div></section>}
 
-      {temporary && <div className="temporary-chat-note" role="status">Temporary chat · excluded from account history and cleared when you leave it</div>}
-      {!text && messages.length === 0 && <div className="home-suggestions" aria-label="Suggested actions"><button type="button" onClick={() => { setText('Help me explore and learn about '); document.querySelector<HTMLTextAreaElement>('.home-ask textarea')?.focus() }}><BookOpen size={17}/><span>Explore or learn something</span><ChevronDown size={14}/></button><button type="button" onClick={() => { setImagePanelOpen(true) }}><ScanSearch size={17}/><span>Image and visual assistance</span><ChevronDown size={14}/></button><button type="button" onClick={onHistory}><CornerUpLeft size={17}/><span>Continue a previous task</span><ChevronDown size={14}/></button></div>}
-      {!text && messages.length === 0 && <div className="home-chat-task-toggle"><span className="selected">Chat</span><button type="button" onClick={onTaskMode}>Task</button></div>}
+      {!busy&&!text&&messages.at(-1)?.role==='assistant'&&!!messages.at(-1)?.text&&!retryImage&&
+        <div className="followups" aria-label="Follow-up suggestions">
+          {(locale==='hy'?['Ամփոփիր պատասխանը','Բեր օրինակ']:locale==='ru'?['Кратко перескажи ответ','Приведи пример']:
+            filePreviews.length?['Summarize the attached document','Find key points in this document']:
+            dot==='code'||messages.at(-1)?.text.includes('\x60\x60\x60')?['Explain the code','Write tests for this code']:['Summarize your answer','Give me an example']).map(value=>
+          <button type="button" key={value} onClick={()=>{setText(value);composer.current?.querySelector('textarea')?.focus()}}>{value}</button>)}
+        </div>}
+      {temporary && <div className="temporary-chat-note" role="status">Temporary · excluded from saved chats and memory. Provider policies still apply.</div>}
+      {!text && messages.length === 0 && !imagePreviews.length && !filePreviews.length && !videoPreviews.length && <div className="home-suggestions" aria-label="Suggested actions"><button type="button" onClick={() => { setText(locale==='hy'?'Օգնիր ինձ ուսումնասիրել ':locale==='ru'?'Помоги мне разобраться в теме ':'Help me explore and learn about '); document.querySelector<HTMLTextAreaElement>('.home-ask textarea')?.focus() }}><BookOpen size={17}/><span>{ui[8]}</span><ChevronDown size={14}/></button><button type="button" onClick={() => { setImagePanelOpen(true) }}><ScanSearch size={17}/><span>{ui[7]}</span><ChevronDown size={14}/></button><button type="button" onClick={onHistory}><CornerUpLeft size={17}/><span>{ui[6]}</span><ChevronDown size={14}/></button></div>}
+      {!text && messages.length === 0 && !imagePreviews.length && !filePreviews.length && !videoPreviews.length && <div className="home-chat-task-toggle"><span className="selected">{ui[9]}</span><button type="button" onClick={onTaskMode}>{ui[10]}</button></div>}
       {imagePreviews.length > 0 && <div className="home-image-previews">{imagePreviews.map((item, index) => <div className="home-image-preview" key={`${item.name}-${index}`}><img src={item.preview} alt={item.name}/><button onClick={() => onRemoveImage?.(index)} aria-label={`Remove ${item.name}`}><X size={13}/></button></div>)}</div>}
       {filePreviews.map((file, index) => <div className="home-file-preview" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{file.mimeType} · {(file.bytes / 1024).toFixed(0)} KB · {file.truncated ? 'text truncated at 30,000 characters' : 'text extracted locally'}</small></span><button onClick={() => onRemoveFile?.(index)} aria-label={`Remove ${file.name}`}><X size={14}/></button></div>)}
       {videoPreviews.map((video, index) => <div className="home-video-preview" key={video.id}><video src={video.src} poster={video.poster} controls playsInline preload="metadata" aria-label={`Preview ${video.name}`}/><span><strong>{video.name}</strong><small>{video.mimeType} · {(video.bytes / 1024 / 1024).toFixed(1)} MB{video.duration ? ` · ${Math.floor(video.duration / 60)}:${String(Math.floor(video.duration % 60)).padStart(2, '0')}` : ''}</small></span><button onClick={() => onRemoveVideo?.(index)} aria-label={`Remove ${video.name}`}><X size={14}/></button></div>)}
@@ -170,7 +183,7 @@ export function HomeScreen({ retryImage, initialDraft, onDraft, geminiAvailable,
         </div>
         {commandPickerOpen && <div className="chat-command-picker" role="listbox" aria-label="Available JARVIS commands"><div className="chat-command-picker-head"><Search size={14}/><span>COMMANDS</span><small>Type to filter</small></div>{filteredCommands.map(command => <button type="button" role="option" key={command.name} onMouseDown={event => event.preventDefault()} onClick={() => { if (command.name === '/dot') { setDotSelectorOpen(true); setText('') } else if (command.name === '/image') { setImagePanelOpen(true); setText('') } else setText(`${command.name} `) }}><span className="chat-command-icon"><Bot size={16}/></span><span><strong>{command.name}</strong><small>{command.description}</small></span></button>)}{filteredCommands.length === 0 && <p>No matching commands</p>}</div>}
         {dotSelectorOpen && <div className="chat-dot-selector" role="dialog" aria-label="Choose an AI Dot"><div className="chat-dot-selector-head"><span><strong>Choose a Dot</strong><small>Select who handles your next message</small></span><button type="button" onClick={() => setDotSelectorOpen(false)} aria-label="Close Dot selector"><X size={17}/></button></div><button type="button" className={`chat-dot-option ${dot === 'chat' ? 'selected' : ''}`} aria-pressed={dot === 'chat'} onClick={() => selectDot('chat')}><span className="chat-dot-option-art"><Sparkles size={18}/></span><span><strong>Automatic</strong><small>JARVIS routes each task to a suitable agent</small></span>{dot === 'chat' ? <Check size={18}/> : <Circle size={14}/>}</button>{DOTS.filter(item => item.id !== 'jarvis').map(item => <button type="button" className={`chat-dot-option ${dot === item.id ? 'selected' : ''}`} key={item.id} aria-pressed={dot === item.id} onClick={() => selectDot(item.id)} style={{ '--dot-color': item.color } as React.CSSProperties}><DotArtwork dot={item.id} label={item.name} fallback={item.icon} className="chat-dot-option-art"/><span><strong>{item.name.replace(/ Dot$/, '')}</strong><small>{item.id === 'computer' ? 'Use Computer Control status and supported phone actions' : item.role}</small></span>{dot === item.id ? <Check size={18}/> : <Circle size={14}/>}</button>)}</div>}
-        <textarea value={text} onFocus={dismiss} onChange={event => { dismiss(); setText(event.target.value) }} placeholder="Ask anything..." aria-label="Ask anything" rows={2} enterKeyHint="enter" />
+        <textarea value={text} onFocus={dismiss} onChange={event => { dismiss(); setText(event.target.value) }} placeholder={ui[0]} aria-label="Ask anything" rows={2} enterKeyHint="enter" />
         <div className="home-composer-bottom">
           <button type="button" className="home-image-generate-toggle" aria-label="Open image generation" aria-expanded={imagePanelOpen} onClick={() => { setImagePrompt(text.trim() || imagePrompt); setImagePanelOpen(true) }}><ImagePlus size={18}/></button>
           <div className="home-attach-wrap">

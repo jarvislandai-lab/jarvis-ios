@@ -1,20 +1,20 @@
 import { useEffect, useState } from 'react'
 import { Activity, Check, ChevronLeft, RotateCcw, ShieldCheck, Sparkles, UploadCloud } from 'lucide-react'
-import { approveLearningStrategy, getLearningActorId, importLearningFromSupabase, listLearningOutcomes, listLearningStrategies, rollbackLearningStrategy, summarizeLearning, syncLearningWithSupabase, type LearningOutcome, type LearningStrategy } from '../services/learning'
+import { approveLearningStrategy, importLearningFromSupabase, listLearningOutcomes, listLearningStrategies, rollbackLearningStrategy, summarizeLearning, syncLearningWithSupabase, type LearningOutcome, type LearningStrategy } from '../services/learning'
 
-type Props = { autonomous: boolean; onAutonomousChange: (value: boolean) => void; onBack: () => void }
-export function LearningScreen({ autonomous, onAutonomousChange, onBack }: Props) {
+type Props = { owner:string; autonomous: boolean; onAutonomousChange: (value: boolean) => void; onBack: () => void }
+export function LearningScreen({ owner,autonomous, onAutonomousChange, onBack }: Props) {
   const [actor, setActor] = useState('')
   const [events, setEvents] = useState<LearningOutcome[]>([])
   const [strategies, setStrategies] = useState<LearningStrategy[]>([])
   const [message, setMessage] = useState('Loading measured learning history…')
   const [busy, setBusy] = useState(false)
   const refresh = async () => {
-    const userId = await getLearningActorId()
+    const userId = owner
     const [nextEvents, nextStrategies] = await Promise.all([listLearningOutcomes(userId), listLearningStrategies(userId)])
     setActor(userId); setEvents(nextEvents); setStrategies(nextStrategies); setMessage('')
   }
-  useEffect(() => { let active = true; void (async () => { let syncNotice = ''; try { await importLearningFromSupabase(await getLearningActorId()) } catch (error) { syncNotice = error instanceof Error ? error.message : 'Account learning sync is unavailable.' }; if (active) { try { await refresh(); if (syncNotice) setMessage(`Local learning is available. ${syncNotice}`) } catch (error) { setMessage(error instanceof Error ? error.message : 'Learning history is unavailable.') } } })(); return () => { active = false } }, [])
+  useEffect(() => { let active = true; void (async () => { let syncNotice = ''; try { await importLearningFromSupabase(owner) } catch (error) { syncNotice = error instanceof Error ? error.message : 'Account learning sync is unavailable.' }; if (active) { try { await refresh(); if (syncNotice) setMessage(`Local learning is available. ${syncNotice}`) } catch (error) { setMessage(error instanceof Error ? error.message : 'Learning history is unavailable.') } } })(); return () => { active = false } }, [])
   const summaries = summarizeLearning(events, strategies)
   const run = async (work: () => Promise<unknown>, success: string) => { setBusy(true); setMessage(''); try { await work(); await refresh(); setMessage(success) } catch (error) { setMessage(error instanceof Error ? error.message : 'Learning action failed.') } finally { setBusy(false) } }
   return <section className="mobile-page learning-page">

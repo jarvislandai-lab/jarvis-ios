@@ -25,8 +25,8 @@ async function authenticatedClient() {
 }
 
 export async function currentImageUserId() {
-  const client = await authenticatedClient()
-  const { data, error } = await client.auth.getUser()
+  if(!authClient)throw new Error('Account service unavailable.')
+  const { data, error } = await authClient.auth.getUser()
   if (error || !data.user) throw new Error('Sign in to generate images.')
   return data.user.id
 }

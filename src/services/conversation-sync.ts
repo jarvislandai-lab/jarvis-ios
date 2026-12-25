@@ -1,3 +1,4 @@
+import { validHistory } from './storage.ts'
 import type { Conversation } from './types.ts'
 import { authClient } from './auth.ts'
 
@@ -20,7 +21,7 @@ export async function loadAccountConversations(userId: string): Promise<Conversa
   const { client } = clientFor(userId)
   const { data, error } = await client.from('jarvis_conversations').select('user_id,id,title,dot,messages,updated_at,pinned,created_at').eq('user_id', userId).order('updated_at', { ascending: false }).limit(100)
   if (error) throw error
-  return (data as ConversationRow[] || []).filter(row => row.user_id === userId && Array.isArray(row.messages)).map(row => ({ id: row.id, title: row.title, dot: row.dot, messages: row.messages, updatedAt: Date.parse(row.updated_at) || Date.now(), pinned: row.pinned === true, temporary: false }))
+  return validHistory((data as ConversationRow[] || []).filter(row => row.user_id === userId && Array.isArray(row.messages)).map(row => ({ id: row.id, title: row.title, dot: row.dot, messages: row.messages, updatedAt: Date.parse(row.updated_at) || Date.now(), pinned: row.pinned === true, temporary: false })))
 }
 
 export async function saveAccountConversations(userId: string, conversations: Conversation[]): Promise<void> {
@@ -38,4 +39,12 @@ export async function deleteAccountConversation(userId: string, conversationId: 
   const { client } = clientFor(userId)
   const { error } = await client.from('jarvis_conversations').delete().eq('user_id', userId).eq('id', conversationId)
   if (error) throw error
+}
+
+export async function deleteLoadedConversations(userId:string,ids:string[]){
+  if(!ids.length)return
+  await verifyOwner(userId)
+  const {client}=clientFor(userId)
+  const {error}=await client.from('jarvis_conversations').delete().eq('user_id',userId).in('id',ids)
+  if(error)throw error
 }

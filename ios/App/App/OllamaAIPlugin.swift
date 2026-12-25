@@ -1,5 +1,6 @@
 import Capacitor
 import Foundation
+import Darwin
 
 @objc(OllamaAIPlugin)
 public class OllamaAIPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -41,8 +42,15 @@ public class OllamaAIPlugin: CAPPlugin, CAPBridgedPlugin {
     private static func isPrivateHost(_ host: String) -> Bool {
         let value = host.lowercased()
         if value == "localhost" || value.hasSuffix(".local") { return true }
-        let octets = value.split(separator: ".").compactMap { UInt8($0) }
-        guard octets.count == 4 else { return value == "::1" || value.hasPrefix("fc") || value.hasPrefix("fd") || value.hasPrefix("fe80:") }
+        var ipv6 = in6_addr()
+        let address = value.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if inet_pton(AF_INET6, address, &ipv6) == 1 {
+            return address == "::1" || address.hasPrefix("fc") || address.hasPrefix("fd") || address.hasPrefix("fe80:")
+        }
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        let octets = parts.compactMap { UInt8($0) }
+        guard parts.count == 4, octets.count == 4,
+              octets.map({ String($0) }).joined(separator: ".") == value else { return false }
         return octets[0] == 10 || octets[0] == 127 || (octets[0] == 192 && octets[1] == 168) || (octets[0] == 172 && (16...31).contains(octets[1])) || (octets[0] == 169 && octets[1] == 254)
     }
 

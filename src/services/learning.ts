@@ -131,10 +131,34 @@ export async function importLearningFromSupabase(userId: string) {
 
 export async function getLearningActorId() {
   if (authClient) {
-    try { const { data } = await authClient.auth.getUser(); if (data.user?.id) return data.user.id } catch { /* local-only learning remains available */ }
+    // Local strategies must stay tied to the same account even offline.
+    // Remote reads and writes still validate against getUser above.
+    const {data,error}=await authClient.auth.getSession()
+    if(error||!data.session?.user.id)throw new Error('Sign in to load personal learning.')
+    return data.session.user.id
   }
   const key = 'jarvis.learning.device-id.v1'
   let id = localStorage.getItem(key)
   if (!id) { id = `device-${crypto.randomUUID()}`; localStorage.setItem(key, id) }
   return id
+}
+
+export async function clearAccountLearning(owner:string){
+  const database=await db()
+  try{
+    const tx=database.transaction([EVENTS,STRATEGIES],'readwrite')
+    await new Promise<void>((resolve,reject)=>{
+      tx.oncomplete=()=>resolve()
+      tx.onabort=()=>reject(new Error('Could not clear account learning.'))
+      for(const store of [EVENTS,STRATEGIES]){
+        const request=tx.objectStore(store).openCursor()
+        request.onsuccess=()=>{
+          const cursor=request.result
+          if(!cursor)return
+          if(cursor.value.userId===owner)cursor.delete()
+          cursor.continue()
+        }
+      }
+    })
+  }finally{database.close()}
 }

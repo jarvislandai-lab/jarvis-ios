@@ -87,6 +87,16 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         return value
     }
 
+    // Legacy keys were device-wide. Leave them untouched and require the
+    // owner to reconnect once, instead of assigning them to the next login.
+    private func account(_ call: CAPPluginCall, _ name: String) -> String? {
+        guard let raw = call.getString("owner"), let owner = UUID(uuidString: raw) else {
+            call.reject("Sign in again before accessing this provider.", "ACCOUNT_REQUIRED")
+            return nil
+        }
+        return owner.uuidString + ":" + name
+    }
+
     private func query(_ provider: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
@@ -104,22 +114,22 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func hasKey(_ call: CAPPluginCall) {
-        guard let name = provider(call) else { return }
-        call.resolve(["configured": readKey(name) != nil])
+        guard let name = provider(call), let scoped = account(call, name) else { return }
+        call.resolve(["configured": readKey(scoped) != nil])
     }
 
     @objc func storeKey(_ call: CAPPluginCall) {
-        guard let name = provider(call) else { return }
+        guard let name = provider(call), let scoped = account(call, name) else { return }
         guard let key = call.getString("key")?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
             call.reject("Enter an API key first.")
             return
         }
-        let lookup = query(name) as CFDictionary
+        let lookup = query(scoped) as CFDictionary
         let value = key.data(using: .utf8)!
         let update = [kSecValueData as String: value] as CFDictionary
         let updated = SecItemUpdate(lookup, update)
         if updated == errSecItemNotFound {
-            var item = query(name)
+            var item = query(scoped)
             item[kSecValueData as String] = value
             item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             let added = SecItemAdd(item as CFDictionary, nil)
@@ -132,8 +142,8 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func deleteKey(_ call: CAPPluginCall) {
-        guard let name = provider(call) else { return }
-        let result = SecItemDelete(query(name) as CFDictionary)
+        guard let name = provider(call), let scoped = account(call, name) else { return }
+        let result = SecItemDelete(query(scoped) as CFDictionary)
         guard result == errSecSuccess || result == errSecItemNotFound else { call.reject("Could not remove the saved API key (\(result))."); return }
         call.resolve(["configured": false])
     }
@@ -203,8 +213,8 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func listModels(_ call: CAPPluginCall) {
-        guard let name = provider(call) else { return }
-        guard let key = readKey(name) else { call.reject("Save an API key before loading the provider's models.", "KEY_MISSING"); return }
+        guard let name = provider(call), let scoped = account(call, name) else { return }
+        guard let key = readKey(scoped) else { call.reject("Save an API key before loading the provider's models.", "KEY_MISSING"); return }
         Task {
             do {
                 let url: URL
@@ -234,8 +244,8 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func generate(_ call: CAPPluginCall) {
-        guard let name = provider(call) else { return }
-        guard let key = readKey(name) else { call.reject("Save an API key for this provider first.", "KEY_MISSING"); return }
+        guard let name = provider(call), let scoped = account(call, name) else { return }
+        guard let key = readKey(scoped) else { call.reject("Save an API key for this provider first.", "KEY_MISSING"); return }
         guard let conversationId = call.getString("conversationId"), !conversationId.isEmpty else { call.reject("A conversation ID is required."); return }
         guard let model = call.getString("model"), !model.isEmpty,
               let prompt = call.getString("prompt"), !prompt.isEmpty else { call.reject("A model and prompt are required."); return }
@@ -332,9 +342,9 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func generateImage(_ call: CAPPluginCall) {
-        guard let name = provider(call) else { return }
+        guard let name = provider(call), let scoped = account(call, name) else { return }
         guard name == "gemini" else { call.reject("Image generation is currently available only through Google Gemini."); return }
-        guard let key = readKey("gemini") else {
+        guard let key = readKey(scoped) else {
             diagnosticLogger.notice("image_request_not_started stage=image_generation reason=key_unavailable")
             call.reject("Save a Google Gemini API key in Settings first.", "INVALID_API_KEY"); return
         }

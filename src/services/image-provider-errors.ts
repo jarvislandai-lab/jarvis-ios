@@ -36,7 +36,7 @@ export class GeminiImageProviderError extends Error {
 
 type NativeError = { code?: unknown; message?: unknown }
 const userMessages: Record<GeminiImageErrorCode, string> = {
-  USER_IMAGE_LIMIT_REACHED: 'You have used all 3 image generations available for your account.',
+  USER_IMAGE_LIMIT_REACHED: 'No image generation credits remain for this account.',
   GOOGLE_RATE_LIMITED: 'Google temporarily rate limited image generation. Wait before you try again.',
   GOOGLE_PROJECT_QUOTA_EXHAUSTED: 'The Google project image-generation quota is exhausted. Check the project quota and billing settings.',
   GOOGLE_BILLING_REQUIRED: 'Google requires billing or an eligible image-generation plan for this project.',

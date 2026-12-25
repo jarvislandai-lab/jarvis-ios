@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core'
+import { Browser } from '@capacitor/browser'
 import { useState } from 'react'
 import { ExternalLink, LockKeyhole, Monitor, ShieldAlert, Wifi } from 'lucide-react'
 import { normalizeCompanionAddress } from '../services/phone-control'
@@ -5,15 +7,18 @@ import { normalizeCompanionAddress } from '../services/phone-control'
 const KEY = 'jarvis.ios.phone-host.v1'
 
 export function PhoneControlScreen() {
-  const [host, setHost] = useState(() => localStorage.getItem(KEY) || '')
+  const [host, setHost] = useState(() => {try{return localStorage.getItem(KEY)||''}catch{return ''}})
   const [message, setMessage] = useState('')
 
-  const openCompanion = () => {
+  const openCompanion = async () => {
     let value: string
     try { value = normalizeCompanionAddress(host) } catch (error) { setMessage(String(error).replace(/^Error: /, '')); return }
-    localStorage.setItem(KEY, value)
-    setMessage('Opening the existing JARVIS companion page. Pairing and actions are handled by that page.')
-    window.open(value, '_blank', 'noopener,noreferrer')
+    try {
+      if(Capacitor.isNativePlatform())await Browser.open({url:value})
+      else window.open(value,'_blank','noopener,noreferrer')
+      try{localStorage.setItem(KEY,value)}catch{setMessage('The companion address could not be saved on this device.');return}
+      setMessage('Complete pairing on the companion page. This app has no authenticated remote session.')
+    }catch{setMessage('Could not open the companion. Check the address and network.') }
   }
 
   return <section className="mobile-page phone-control-page">

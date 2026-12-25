@@ -56,7 +56,9 @@ test('learning records are persistent, per actor, measurable and feedback create
   await approveLearningStrategy(userId, second.id)
   assert.equal((await rollbackLearningStrategy(userId, 'video')).version, 1)
   assert.deepEqual((await listLearningStrategies(userId)).map(item => item.state), ['rolled_back', 'active'])
-  assert.equal(typeof await getLearningActorId(), 'string')
+  const {authClient}=await vite.ssrLoadModule('/src/services/auth.ts')
+  if(authClient)await assert.rejects(getLearningActorId(),/Sign in/)
+  else assert.equal(typeof await getLearningActorId(),'string')
 })
 
 test('learning synchronization SQL enforces authenticated per-user ownership and registered fields', async () => {

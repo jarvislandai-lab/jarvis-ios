@@ -11,6 +11,7 @@ export function validSeed(value: string) {
 export function professionalizeLocalImagePrompt(prompt: string): string {
   const clean = prompt.trim().replace(/\s+/g, ' ')
   const subject = clean.replace(/^(?:please\s+)?(?:generate|create|draw|render|make)(?: me)?\s+(?:(?:a|an|the)\s+)?(?:image|picture)\s+of\s+(?=\S)/i, '')
+  if (/^(?:a |an )?(?:macro photograph|close-up photo) of [\w -]{1,35}$/i.test(subject)) return subject + ', subject in sharp focus'
   if (/^tonight[.!]?$/i.test(subject)) return 'Tonight, night sky, evening light'
   if (/^(?:a |an )?(?:city|skyline|village) at night[.!]?$/i.test(subject)) return subject + ', illuminated windows'
   if (/^(?:a )?portrait of [\w -]{1,32}$/i.test(subject)) return subject + ', eyes in focus'

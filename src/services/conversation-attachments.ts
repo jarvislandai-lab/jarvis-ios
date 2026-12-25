@@ -15,7 +15,7 @@ const STORE_NAME = 'conversation-attachments'
 const base64Bytes = (value: string) => Math.max(0, Math.floor(value.length * 3 / 4) - (value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0))
 const textBytes = (value: string) => new TextEncoder().encode(value).byteLength
 export function attachmentSetBytes(record: ConversationAttachmentSet) {
-  return record.images.reduce((sum, image) => sum + textBytes(image.dataBase64), 0) + record.documents.reduce((sum, file) => sum + textBytes(file.text), 0) + (record.videos || []).reduce((sum, video) => sum + (video.dataBase64 ? textBytes(video.dataBase64) : video.bytes), 0)
+  return record.images.reduce((sum, image) => sum + image.dataBase64.length, 0) + record.documents.reduce((sum, file) => sum + textBytes(file.text), 0) + (record.videos || []).reduce((sum, video) => sum + (video.dataBase64 ? video.dataBase64.length : video.bytes), 0)
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -70,8 +70,17 @@ export async function saveConversationAttachments(record: ConversationAttachment
   try {
     const transaction = db.transaction(STORE_NAME, 'readwrite')
     const store = transaction.objectStore(STORE_NAME)
-    const existing = await requestResult(store.getAll()) as ConversationAttachmentSet[]
-    const otherBytes = existing.filter(item => item.conversationId !== record.conversationId).reduce((sum, item) => sum + attachmentSetBytes(item), 0)
+    const otherBytes = await new Promise<number>((resolve,reject)=>{
+      let used=0
+      const request=store.openCursor()
+      request.onerror=()=>reject(new Error('Could not check attachment storage.'))
+      request.onsuccess=()=>{
+        const cursor=request.result
+        if(!cursor)return resolve(used)
+        if(cursor.key!==record.conversationId)used+=attachmentSetBytes(cursor.value)
+        cursor.continue()
+      }
+    })
     if (otherBytes + size > ATTACHMENT_TOTAL_BYTES_LIMIT) throw new Error('Local attachment storage is full (96 MB). Delete older conversations or their attachments, then try again.')
     store.put({ ...record, savedAt: Date.now() })
     await new Promise<void>((resolve, reject) => {
@@ -106,4 +115,67 @@ export async function deleteAllConversationAttachments() {
       transaction.onabort = () => reject(new Error('Attachment deletion was cancelled.'))
     })
   } finally { db.close() }
+}
+
+// Keep the original IndexedDB schema. Only claim an unscoped legacy row if
+// exactly one pre-existing local account history identifies its owner.
+export function attachmentsFor(owner:string, temporaryId?:string) {
+  function key(id:string) {
+    if (!owner || !id || id.includes(':')) throw new Error('Invalid attachment owner or conversation.')
+    return owner+':'+id
+  }
+  return {
+    async loadConversationAttachments(id:string) {
+      if(id===temporaryId)return
+      const row=await loadConversationAttachments(key(id))
+      return row && {...row,conversationId:id}
+    },
+    async saveConversationAttachments(record:ConversationAttachmentSet) {
+      if(record.conversationId===temporaryId)return
+      await saveConversationAttachments({...record,conversationId:key(record.conversationId)})
+    },
+    async deleteConversationAttachments(id:string) {
+      if(id!==temporaryId)await deleteConversationAttachments(key(id))
+    },
+  }
+}
+export async function migrateOwnedAttachments(owner:string, localIds:string[], storage:Storage) {
+  if(!localIds.length)return
+  const candidates=new Set(localIds.filter(id=>id && !id.includes(':')))
+  const prefix='jarvis.mobile.conversations.v2.'
+  for(let i=0;i<storage.length;i++){
+    const key=storage.key(i)
+    if(!key?.startsWith(prefix)||key===prefix+owner)continue
+    const rows=JSON.parse(storage.getItem(key)||'[]')
+    if(!Array.isArray(rows))return
+    for(const row of rows)candidates.delete(row?.id)
+  }
+  const db=await openDatabase()
+  try {
+    const tx=db.transaction(STORE_NAME,'readwrite')
+    const store=tx.objectStore(STORE_NAME)
+    await new Promise<void>((resolve,reject)=>{
+      tx.oncomplete=()=>resolve()
+      tx.onabort=()=>reject(new Error('Legacy attachments could not be upgraded.'))
+      const request=store.openKeyCursor()
+      request.onsuccess=()=>{
+        const cursor=request.result
+        if(!cursor)return
+        const id=String(cursor.key)
+        if(candidates.has(id)){
+          const next=owner+':'+id
+          const check=store.getKey(next)
+          check.onsuccess=()=>{
+            if(check.result!==undefined)return
+            const original=store.get(id)
+            original.onsuccess=()=>{
+              store.add({...original.result,conversationId:next})
+              store.delete(id)
+            }
+          }
+        }
+        cursor.continue()
+      }
+    })
+  } finally {db.close()}
 }

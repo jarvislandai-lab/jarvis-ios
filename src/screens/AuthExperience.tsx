@@ -1,83 +1,78 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CheckCircle2, CircleAlert, Eye, EyeOff, KeyRound, LogOut, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
-import { authClient, authConfigured, currentUser, recoverPassword, register, signIn, signInWithProvider, signOut, updateAccount } from '../services/auth'
-import type { User } from '@supabase/supabase-js'
+import { ArrowLeft, Eye, EyeOff, CheckCircle2 } from 'lucide-react'
+import { authConfigured, recoverPassword, register, resendVerification, signIn, signInWithProvider, updateAccount } from '../services/auth'
 import { subscribeAuthLifecycle } from '../services/auth-lifecycle'
+import { bounded, labels, localeFor } from '../services/preferences'
+import { VoiceOrb } from './VoiceOrb'
 
-type Page = 'welcome' | 'login' | 'register' | 'recovery' | 'reset' | 'verify' | 'account'
-export function AuthExperience({ close, required = false }: { close: () => void; required?: boolean }) {
-  const [page, setPage] = useState<Page>('welcome')
-  const [user, setUser] = useState<User | null>(null)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [name, setName] = useState('')
-  const [notice, setNotice] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
-  const running = useRef(false)
+type Page='login'|'register'|'recovery'|'reset'|'verify'
+const social = String(import.meta.env.VITE_AUTH_PROVIDERS || '').split(',')
 
-  useEffect(() => {
-    const unsubscribeLifecycle = subscribeAuthLifecycle(result => {
-      if (result.status === 'success') {
-        setNotice('Sign-in completed securely.')
-        void currentUser().then(value => { setUser(value); if (value) setPage('account') }).catch(() => setError('Sign-in completed, but the account could not be loaded.'))
-      } else if (result.status === 'cancelled') setNotice(result.message)
-      else if (result.status === 'error') setError(result.message)
-    })
-    if (!authClient) return unsubscribeLifecycle
-    void currentUser().then(value => { setUser(value); if (value) setPage('account') }).catch(cause => setError(String(cause)))
-    const { data } = authClient.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null)
-      if (event === 'PASSWORD_RECOVERY') setPage('reset')
-      else if (session?.user) setPage('account')
-    })
-    return () => { data.subscription.unsubscribe(); unsubscribeLifecycle() }
-  }, [])
-
-  const run = async (action: () => Promise<void>) => {
-    if (running.current) return
-    running.current = true; setBusy(true); setError(''); setNotice('')
-    try { await action() } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
-    running.current = false
+export function AuthExperience({ close, required=false, reset=false, initialError='' }: {initialError?:string;close:()=>void; required?:boolean; reset?:boolean}) {
+  const [page,setPage]=useState<Page>(reset?'reset':'login')
+  const [name,setName]=useState('')
+  const [email,setEmail]=useState('')
+  const [password,setPassword]=useState('')
+  const [confirm,setConfirm]=useState('')
+  const [show,setShow]=useState(false)
+  const [notice,setNotice]=useState('')
+  const [error,setError]=useState(initialError)
+  const [busy,setBusy]=useState(false)
+  const running=useRef(false)
+  const login=page==='login'
+  const signup=page==='register'
+  const newPassword=signup||page==='reset'
+  const strength=Number(password.length>=8)+Number(password.length>=14)+Number(/\p{L}/u.test(password)&&/\d/.test(password))+Number(/[^\p{L}\d]/u.test(password))
+  const l=labels[localeFor('auto',navigator.language)]
+  const go=(next:Page)=>{
+    if(running.current)return
+    setPassword('');setConfirm('');setShow(false);setError('');setNotice('');setPage(next)
   }
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault()
-    if (page === 'login') return void run(async () => { const result = await signIn(email, password); if (!result.user) throw new Error('Sign in did not return an account.') })
-    if (page === 'register') return void run(async () => {
-      if (password.length < 8) throw new Error('Choose a password with at least 8 characters.')
-      if (password !== confirmPassword) throw new Error('The passwords do not match.')
-      const result = await register(email, password, name.trim())
-      if (result.message) { setNotice(result.message); setPage('verify') }
-    })
-    if (page === 'recovery') return void run(async () => { await recoverPassword(email); setNotice('If an account exists for this email, Supabase will send a password reset link.') })
-    if (page === 'reset') return void run(async () => { if (password.length < 8) throw new Error('Choose a password with at least 8 characters.'); await updateAccount({ password }); setPassword(''); setNotice('Password updated. Your secure session is active.'); setPage('account') })
+  useEffect(()=>subscribeAuthLifecycle(result=>{
+    if(result.status==='error')setError(result.message)
+    if(result.status==='cancelled')setNotice(result.message)
+  }),[])
+  const run=async(action:()=>Promise<void>)=>{
+    if(running.current)return
+    running.current=true;setBusy(true);setNotice('');setError('')
+    try{await bounded(action(),30000)}
+    catch(cause){setError(cause instanceof Error?cause.message:'Could not reach the account service. Try again.')}
+    finally{running.current=false;setBusy(false)}
   }
-  const title = page === 'welcome' ? 'Activate JARVIS' : page === 'login' ? 'Welcome back' : page === 'register' ? 'Create account' : page === 'recovery' || page === 'reset' ? 'Reset access' : page === 'verify' ? 'Verify your email' : 'Account control'
-
-  return <div className={`auth-experience ${required ? 'auth-required' : ''}`}>
-    <div className="auth-stars" aria-hidden="true"/>{!required && <button className="auth-exit" onClick={close} aria-label="Close account"><ArrowLeft size={18}/></button>}
-    <div className="auth-orbit-stage" aria-hidden="true"><span className="auth-ring auth-ring-one"/><span className="auth-ring auth-ring-two"/><span className="auth-ring auth-ring-three"/><span className="auth-orb"><i/><b/></span><span className="auth-scan"/></div>
-    <div className="auth-brand"><span>JARVIS SYSTEM</span><i/> SECURE IDENTITY</div>
-    <section className="auth-panel">
-      <div className="auth-panel-eyebrow"><Sparkles size={13}/> AUTHENTICATION</div><h1>{title}</h1>
-      {!authConfigured && <div className="auth-callout"><KeyRound size={17}/><span><strong>Supabase setup required</strong><small>Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in the iOS build environment. This screen does not fake sign in.</small></span></div>}
-      {page === 'welcome' && <><p>Secure your personal intelligence across sessions with an account protected by Supabase.</p><button className="auth-primary" disabled={!authConfigured} onClick={() => setPage('login')}>Sign in <span>→</span></button><button className="auth-secondary" disabled={!authConfigured} onClick={() => setPage('register')}>Create an account</button><div className="auth-divider">OR CONTINUE WITH</div><div className="auth-socials"><button disabled={!authConfigured} onClick={() => void run(() => signInWithProvider('google'))}>Google</button><button disabled={!authConfigured} onClick={() => void run(() => signInWithProvider('apple'))}>Apple</button></div><div className="auth-trust"><ShieldCheck size={14}/> Encrypted session storage on iPhone</div></>}
-      {(page === 'login' || page === 'register' || page === 'recovery' || page === 'reset') && <form onSubmit={submit} className="auth-form">
-        {page === 'register' && <label>Display name<input value={name} onChange={event => setName(event.target.value)} placeholder="Your name" autoComplete="name"/></label>}
-        <label>Email address<input type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" autoComplete="email" required/></label>
-        {(page === 'login' || page === 'register' || page === 'reset') && <label>{page === 'reset' ? 'New password' : 'Password'}<span className="auth-password"><input type={showPassword ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} autoComplete={page === 'login' ? 'current-password' : 'new-password'} required minLength={8}/><button type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={16}/> : <Eye size={16}/>}</button></span></label>}
-        {page === 'register' && <label>Confirm password<input type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" required/></label>}
-        {page === 'login' && <button type="button" className="auth-link auth-forgot" onClick={() => setPage('recovery')}>Forgot password?</button>}
-        <button className="auth-primary" type="submit" disabled={busy || !authConfigured}>{busy ? 'Connecting…' : page === 'login' ? 'Sign in securely' : page === 'register' ? 'Create account' : page === 'reset' ? 'Update password' : 'Send recovery link'}</button>
-        {(page === 'login' || page === 'register') && <button type="button" className="auth-link" onClick={() => { setError(''); setNotice(''); setPage(page === 'login' ? 'register' : 'login') }}>{page === 'login' ? 'New to JARVIS? Create an account' : 'Already registered? Sign in'}</button>}
-      </form>}
-      {page === 'verify' && <><p>Follow the verification link Supabase sent to <strong>{email}</strong>. Once verified, return to sign in.</p><button className="auth-primary" onClick={() => setPage('login')}>Return to sign in</button><button className="auth-link" onClick={() => setPage('register')}>Use a different email</button></>}
-      {page === 'account' && user && <div className="auth-account"><div className="auth-user-icon"><UserRound size={23}/></div><strong>{user.user_metadata?.display_name || user.email}</strong><span>{user.email}</span><div className="auth-callout"><CheckCircle2 size={17}/><span><strong>Authenticated</strong><small>Session managed by Supabase. Offline access is available only while the previously stored session remains valid; expired sessions need internet to refresh.</small></span></div><label>Display name<input value={name || String(user.user_metadata?.display_name || '')} onChange={event => setName(event.target.value)}/></label><button className="auth-primary" disabled={busy} onClick={() => void run(async () => { const changed = await updateAccount({ data: { display_name: name } }); setUser(changed); setNotice('Profile updated.') })}>Save profile</button><button className="auth-danger" disabled={busy} onClick={() => void run(async () => { await signOut(); setUser(null); setPage('welcome') })}><LogOut size={16}/> Sign out</button></div>}
-      {notice && <div className="auth-notice"><CheckCircle2 size={15}/>{notice}</div>}{error && <div className="auth-error"><CircleAlert size={15}/>{error}</div>}
-      {page !== 'welcome' && page !== 'account' && page !== 'verify' && page !== 'reset' && <button className="auth-back" onClick={() => setPage('welcome')}>← Back to activation</button>}
+  const submit=async()=>{
+    if(newPassword && password!==confirm)throw new Error('The passwords do not match.')
+    if(newPassword && password.length<8)throw new Error('Use at least eight characters.')
+    if(login){await signIn(email,password);return}
+    if(signup){
+      if(!name.trim())throw new Error('Enter your full name.')
+      await register(email,password,name.trim());setPassword('');setConfirm('');setPage('verify');return
+    }
+    if(page==='verify'){await resendVerification(email);setNotice('Check your inbox for the new link.');return}
+    if(page==='reset'){await updateAccount({password});setPassword('');setConfirm('');close();return}
+    await recoverPassword(email);setNotice('If this address has an account, check your inbox for a reset link.')
+  }
+  return <main className="identity">
+    <section className="identity-card">
+      <div className="identity-brand"><VoiceOrb size={66} phase={busy?'thinking':'idle'}/>JARVIS</div>
+      <h1>{login?l[15]:signup?l[12]:page==='verify'?'Verify your email':page==='reset'?'Choose a new password':'Reset your password'}</h1>
+      <p>{login?'Sign in to continue your conversations.':signup?'One account for your conversations and personal workspace.':page==='verify'?'Open the verification link Supabase sent to '+email+'.':page==='reset'?'Choose a unique password to finish recovery.':'Use the email address associated with your account.'}</p>
+      {!authConfigured && <p role="alert">Account service unavailable. This build needs Supabase configuration.</p>}
+      <form key={page} aria-busy={busy} onSubmit={event=>{event.preventDefault();void run(submit)}}>
+        <fieldset disabled={busy||!authConfigured}>
+          {signup&&<label>Full name<input required maxLength={80} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>}
+          {page!=='reset'&&page!=='verify'&&<label>{l[13]}<input required type="email" autoCapitalize="none" spellCheck={false} autoComplete={login?'username':'email'} value={email} onChange={e=>setEmail(e.target.value)}/></label>}
+          {(login||newPassword)&&<><label>{l[14]}<span className="secret"><input required minLength={newPassword?8:1} autoComplete={login?'current-password':'new-password'} type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" onClick={()=>setShow(!show)} aria-label={show?'Hide password':'Show password'}>{show?<EyeOff/>:<Eye/>}</button></span></label>
+          {newPassword&&<><meter aria-label="Password strength estimate" value={password.length<8?0:strength} min={0} max={4}/><small>Use at least 8 characters. Longer passwords are stronger.</small>
+          <label>Confirm password<input required type={show?'text':'password'} autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>
+          {confirm&&password!==confirm&&<small role="alert">Passwords do not match.</small>}</>}</>}
+          {login&&<button type="button" className="text-link" onClick={()=>go('recovery')}>Forgot password?</button>}
+          <button className="primary-action" type="submit">{busy?'Connecting…':login?l[11]:signup?l[12]:page==='verify'?'Resend verification email':page==='reset'?'Save password':'Send reset link'}</button>
+        </fieldset>
+      </form>
+      {error&&<p role="alert">{error}</p>}{notice&&<p role="status"><CheckCircle2 size={16}/> {notice}</p>}
+      {login&&authConfigured&&(['apple','google'] as const).filter(provider=>social.includes(provider)).map(provider=><button key={provider} disabled={busy} onClick={()=>void run(()=>signInWithProvider(provider))}>Continue with {provider==='apple'?'Apple':'Google'}</button>)}
+      {page!=='reset'&&<button disabled={busy} onClick={()=>go(login?'register':'login')}>{login?l[12]:<><ArrowLeft size={16}/> Back to sign in</>}</button>}
+      {(!required||reset)&&<button disabled={busy} onClick={close}>Cancel</button>}
     </section>
-    <footer className="auth-footer">JARVIS · PRIVATE PERSONAL INTELLIGENCE</footer>
-  </div>
+  </main>
 }

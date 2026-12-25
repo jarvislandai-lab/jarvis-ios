@@ -393,6 +393,9 @@ final class BackgroundModelDownloads: NSObject, URLSessionDownloadDelegate, @unc
         let next = withLock { () -> ModelFile? in
             guard var state, state.revision == revision, state.activeFile == nil else { return nil }
             guard let item = state.files.first(where: { !state.completedFiles.contains($0.source) }) else {
+                if state.status != "ready_to_install" {
+                    JarvisNotificationsPlugin.notifyModelDownload()
+                }
                 state.status = "ready_to_install"
                 self.state = state
                 try? persistStateLocked()
@@ -603,6 +606,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         } else {
             seed = UInt32.random(in: .min ... .max)
         }
+        let temporary = call.getBool("temporary") ?? false
         let negative = call.getString("negativePrompt") ?? ""
         guard modelIsInstalled() else { call.reject("Install the Stable Diffusion 1.5 model before generating images.", "MODEL_NOT_INSTALLED"); return }
         let availableMemory = os_proc_available_memory()
@@ -621,7 +625,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             await startGate.suspendUntilRegistered()
             guard let self else { return }
             do {
-                let result = try await self.runInference(prompt: prompt, conversationId: conversationId, mode: mode, seed: seed, negative: negative, cancellation: cancelFlag)
+                let result = try await self.runInference(prompt: prompt, conversationId: conversationId, mode: mode, seed: seed, negative: negative, temporary: temporary, cancellation: cancelFlag)
                 await MainActor.run { call.resolve(result) }
             } catch is CancellationError {
                 await MainActor.run { call.reject("Image generation was cancelled. No image was saved.", "CANCELLED") }
@@ -642,7 +646,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @available(iOS 16.2, *)
-    private func runInference(prompt: String, conversationId: String, mode: String, seed: UInt32, negative: String, cancellation: ImageCancellation) async throws -> [String: Any] {
+    private func runInference(prompt: String, conversationId: String, mode: String, seed: UInt32, negative: String, temporary: Bool, cancellation: ImageCancellation) async throws -> [String: Any] {
         guard !cancellation.isCancelled else { throw CancellationError() }
         let availableMemory = os_proc_available_memory()
         guard availableMemory > 2_750_000_000 else { throw NSError(domain: "JarvisLocalImage", code: 1, userInfo: [NSLocalizedDescriptionKey: "Available memory is below the safe Core ML threshold."]) }
@@ -680,17 +684,23 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let data = UIImage(cgImage: image).pngData() else { throw NSError(domain: "JarvisLocalImage", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not encode the generated image."]) }
         guard !cancellation.isCancelled else { throw CancellationError() }
         let id = UUID().uuidString.lowercased()
-        let directory = supportDirectory.appendingPathComponent("GeneratedImages", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let destination = directory.appendingPathComponent("\(id).png")
-        try data.write(to: destination, options: .atomic)
-        let saved = try Data(contentsOf: destination, options: .mappedIfSafe)
-        guard saved.count == data.count, saved.starts(with: Data([0x89, 0x50, 0x4e, 0x47])) else {
-            try? FileManager.default.removeItem(at: destination)
-            throw NSError(domain: "JarvisLocalImage", code: 4, userInfo: [NSLocalizedDescriptionKey: "The saved image failed output verification."])
+        // IndexedDB owns persistent images. Never leave a second, unowned
+        // copy in Application Support after verification or cancellation.
+        if !temporary {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("GeneratedImages", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let destination = directory.appendingPathComponent("\(id).png")
+            defer { try? FileManager.default.removeItem(at: destination) }
+            try data.write(to: destination, options: .atomic)
+            let saved = try Data(contentsOf: destination, options: .mappedIfSafe)
+            guard saved.count == data.count, saved.starts(with: Data([0x89, 0x50, 0x4e, 0x47])) else {
+                try? FileManager.default.removeItem(at: destination)
+                throw NSError(domain: "JarvisLocalImage", code: 4, userInfo: [NSLocalizedDescriptionKey: "The saved image failed output verification."])
+            }
         }
-        await MainActor.run { self.notifyListeners("localImageProgress", data: ["conversationId": conversationId, "percent": 100, "step": stepCount, "steps": stepCount, "stage": "saved"]) }
-        return ["imageId": id, "mimeType": "image/png", "dataBase64": data.base64EncodedString(), "model": modelID, "filePath": destination.path, "createdAt": ISO8601DateFormatter().string(from: Date()), "width": image.width, "height": image.height, "seed": Int(seed), "mode": mode, "negativePrompt": negative, "steps": stepCount, "durationMs": Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1000)]
+        guard !cancellation.isCancelled else { throw CancellationError() }
+        await MainActor.run { self.notifyListeners("localImageProgress", data: ["conversationId": conversationId, "percent": 100, "step": stepCount, "steps": stepCount, "stage": "encoded"]) }
+        return ["imageId": id, "mimeType": "image/png", "dataBase64": data.base64EncodedString(), "model": modelID, "createdAt": ISO8601DateFormatter().string(from: Date()), "width": image.width, "height": image.height, "seed": Int(seed), "mode": mode, "negativePrompt": negative, "steps": stepCount, "durationMs": Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1000)]
     }
 
     private func modelIsInstalled() -> Bool {

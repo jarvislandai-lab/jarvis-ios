@@ -70,7 +70,7 @@ test('chat reset and task completion return the temporary state to NORMAL_CHAT',
 
 test('ordinary messages do not add document contents or source-only instructions to provider prompts', async () => {
   const app = await readFile(new URL('../src/IOSApp.tsx', import.meta.url), 'utf8')
-  assert.match(app, /const sources = routedIntent\.retrieveDocuments \? searchKnowledge\(documents, prompt\) : \[\]/)
+  assert.match(app, /const sources = !base\.temporary && routedIntent\.retrieveDocuments \? searchKnowledge\(documents, prompt\) : \[\]/)
   assert.match(app, /const relevantDocuments = useDocumentContent \? requestDocuments : \[\]/)
   assert.match(app, /The user explicitly asked about a document/)
   assert.match(app, /Do not mention retrieval, sources, tools, or internal system state/)

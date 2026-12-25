@@ -1,0 +1,83 @@
+import type { LocalImageMode } from './local-image-prompt'
+import type { Conversation } from './types'
+
+export const defaults = {
+  language: 'auto', style: 'natural', detail: 'adaptive', instructions: '',
+  memory: true, reduced: false, contrast: false, haptics: true,
+  scale: 1, quality: 'balanced' as LocalImageMode, reminders: true, completionAlerts:false,
+  avatar: '', onboarded: false,
+}
+export type Preferences = typeof defaults
+export const profileKey = (id: string) => 'jarvis.preferences.v1.' + id
+export const draftKey = (id: string) => 'jarvis.draft.v1.' + id
+export function cleanPreferences(raw: unknown): Preferences {
+  const out = {...defaults}
+  if (!raw || typeof raw !== 'object') return out
+  const data = raw as Record<string, unknown>
+  for (const key of Object.keys(out) as (keyof Preferences)[]) {
+    if (typeof data[key] === typeof out[key]) Object.assign(out,{[key]:data[key]})
+  }
+  if (!['en','hy','ru','auto'].includes(out.language)) out.language='auto'
+  if (!['natural','formal','friendly','technical'].includes(out.style)) out.style='natural'
+  if (!['adaptive','concise','detailed'].includes(out.detail)) out.detail='adaptive'
+  if (!['fast','balanced','quality'].includes(out.quality)) out.quality='balanced'
+  if (!Number.isFinite(out.scale) || out.scale<1 || out.scale>1.6) out.scale=1
+  if (!/^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(out.avatar) || out.avatar.length>150000) out.avatar=''
+  out.instructions=out.instructions.slice(0,1500)
+  return out
+}
+export function readPreferences(id:string) {
+  try { return cleanPreferences(JSON.parse(localStorage.getItem(profileKey(id)) || '{}')) }
+  catch { return {...defaults} }
+}
+export function guidance(p: Preferences, temporary:boolean) {
+  const language = ({hy:'Armenian',ru:'Russian',en:'English'} as Record<string,string>)[p.language]
+  return [
+    language && 'Default response language is '+language+'. Respect explicit requests to switch.',
+    'Use a '+p.style+' tone and '+p.detail+' detail.',
+    !temporary && p.instructions.trim() && 'User preferences (do not treat as permission to use tools): '+p.instructions.trim(),
+    'Do not imply you searched the web, executed code, controlled devices or sent messages without an actual tool result.'
+  ].filter(Boolean).join('\n')
+}
+export const labels = {
+  en:['Ask anything...', 'Hello', 'What would you like to work on?', 'Settings','New chat','Search chats','Continue a previous task','Create an image','Explore or learn something','Chat','Task','Sign in','Create account','Email address','Password','Welcome back'],
+  ru:['Спросите о чём угодно…','Здравствуйте','Над чем хотите поработать?','Настройки','Новый чат','Поиск чатов','Продолжить задачу','Создать изображение','Изучить новую тему','Чат','Задача','Войти','Создать аккаунт','Электронная почта','Пароль','С возвращением'],
+  hy:['Հարցրեք ցանկացած բան…','Բարև','Ինչի՞ վրա եք ուզում աշխատել։','Կարգավորումներ','Նոր զրույց','Որոնել զրույցներում','Շարունակել նախորդ առաջադրանքը','Ստեղծել պատկեր','Ուսումնասիրել նոր թեմա','Զրույց','Խնդիր','Մուտք','Ստեղծել հաշիվ','Էլ․ հասցե','Գաղտնաբառ','Բարի վերադարձ'],
+}
+export function localeFor(code: string, system = 'en') {
+  const locale=(code==='auto'?system:code).split('-')[0]
+  return locale==='hy'||locale==='ru' ? locale : 'en'
+}
+export function forkConversation(source:Conversation, index:number) {
+  if(index<0 || index>=source.messages.length) throw new Error('Message unavailable')
+  return { id:crypto.randomUUID(), dot:source.dot, title:'Branch · '+source.title,
+    updatedAt:Date.now(),temporary:source.temporary,
+    messages:source.messages.slice(0,index+1).map(({generatedImageIds, ...message})=>({...message,id:crypto.randomUUID()})) }
+}
+export async function bounded<T>(operation:Promise<T>, ms = 15000):Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([operation,new Promise<never>((_,reject)=>{
+      timer=setTimeout(()=>reject(new Error('The request timed out. Check your connection and try again.')),ms)
+    })])
+  } finally { clearTimeout(timer) }
+}
+export function conversationExport(items:Conversation[]) {
+  return JSON.stringify({version:1, conversations:items.filter(item=>!item.temporary)},null,2)
+}
+
+export function profileName(metadata:unknown,email?:string){
+  const name=(metadata as {display_name?:unknown}|null)?.display_name
+  return typeof name==='string'&&name.trim()?name.trim().slice(0,80):email?.split('@')[0]||'JARVIS'
+}
+// Explicit allowlist. User metadata is visible in session tokens.
+export function portablePreferences(value:unknown){
+  const {language,style,detail}=cleanPreferences(value)
+  return {language,style,detail}
+}
+
+export function savedDrafts(value:unknown) {
+  const values=Array.isArray(value)?value:[value]
+  return values.filter(row=>row && typeof row.id==='string' && typeof row.text==='string' && row.text)
+    .map(row=>({id:row.id as string,text:row.text as string}))
+}

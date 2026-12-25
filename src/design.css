@@ -1,0 +1,260 @@
+/* Shared reading sizes follow Dynamic Type in WebKit and the user's scale. */
+html { font: -apple-system-body; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Armenian",sans-serif }
+:root {
+  --base:#0c111c; --panel:#171f30; --tile:#202c42; --line:#34415b;
+  --ink:#f0f4ff; --muted:#b4c1d7; --accent:#a9c2ff;
+  --body-size:max(16px,calc(1rem * var(--reading-scale,1)));
+  --caption:max(13px,calc(.83rem * var(--reading-scale,1)));
+  --action:#425bca; --danger:#ffabb2;
+}
+html[data-appearance=light] {
+  color-scheme:light; --base:#f2f5fb; --panel:#fff; --tile:#e6ecfa; --line:#c6d1e4;
+  --ink:#15233c; --muted:#455974; --accent:#314cb4; --danger:#ac203b;
+}
+#root .mobile-shell { --jarvis-line:var(--line); --jarvis-muted:var(--muted); --jarvis-surface:var(--panel); --jarvis-blue:var(--accent); --surface:var(--panel); --surface2:var(--tile) }
+#root :is(button,input,textarea,select,label,h1,h2,h3,h4,p,small,strong,summary) {
+  font-family:inherit;
+  letter-spacing:normal;
+  overflow-wrap:anywhere;
+  text-shadow:none;
+}
+#root :is(input:not([type=checkbox]),textarea,select) { font-size:var(--body-size)!important; min-width:0; max-width:100% }
+#root :is(button,input,textarea,select,summary):focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+#root button svg { flex-shrink:0 }
+#root button:disabled { cursor:default }
+#root button:active:not(:disabled) { filter:brightness(.92) }
+#root :is(.mobile-page,.mobile-header,.mobile-chat-page,.jarvis-drawer,.jarvis-account-menu,.voice-screen,.identity,.profile-sheet) {
+  font:400 var(--body-size)/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Armenian",sans-serif;
+  color:var(--ink); background:var(--base); overflow-wrap:anywhere;
+}
+#root .mobile-shell[data-theme=light] :is(.mobile-header,.mobile-page,.mobile-chat-page) {
+  color-scheme:light; background:var(--base); color:var(--ink);
+  --ink:#15233c; --muted:#455974; --panel:#fff;
+}
+#root :is(.mobile-page,.mobile-header,.mobile-chat-page,.jarvis-drawer,.jarvis-account-menu,.voice-screen) :is(h1,h2,h3,h4,strong,label,button,span,p,small,li,summary) {
+  color:inherit; min-width:0; font-family:inherit; text-shadow:none; letter-spacing:normal;
+}
+#root :is(.mobile-page,.jarvis-drawer,.jarvis-account-menu,.mobile-chat-page,.voice-screen) :is(p,small,.mobile-lede,.mobile-info-note,.cloud-disclosure,.mobile-eyebrow,.mobile-settings-title,.drawer-section-head) {
+  color:var(--muted); font-size:var(--caption); line-height:1.5;
+}
+#root :is(.mobile-page,.jarvis-drawer,.jarvis-account-menu,.mobile-chat-page) button {
+  font-size:var(--caption); min-height:44px; height:auto; white-space:normal; box-shadow:none; line-height:1.35;
+}
+#root :is(.mobile-page,.mobile-header,.jarvis-drawer,.jarvis-account-menu,.mobile-chat-page) :is(input,select,textarea) {
+  color:var(--ink); background:var(--tile); border:1px solid var(--line); border-radius:12px; min-height:44px;
+}
+#root :is(.mobile-page,.mobile-chat-page,.jarvis-drawer) :is(input,textarea)::placeholder { color:var(--muted) }
+#root .mobile-page :is(h1,.integrations-title-row h1) { font-size:calc(var(--body-size) * 1.58); font-weight:680; line-height:1.18; color:var(--ink) }
+#root .mobile-page :is(h2,h3) { font-size:calc(var(--body-size) * 1.15); line-height:1.3 }
+#root :is(.mobile-settings-group,.assistant-welcome,.assistant-briefing-card,.assistant-overview-grid>button,.assistant-home-section,.assistant-module,.assistant-card,.phone-companion-state,.integration-overview-card,.integration-card,.integration-group,.learning-skill-card,.learning-privacy,.video-studio-card,.model-manager-summary,.workflow-panel,.mobile-dot-card,.mobile-message,.mobile-composer,.resume-export-card,.image-library-empty,.mobile-setup-panel,.drawer-chat-menu,.preferences details,.profile-sheet section,.profile-sheet details) {
+  background:var(--panel); color:var(--ink); border:1px solid var(--line); box-shadow:none; border-radius:18px; backdrop-filter:none;
+}
+#root .mobile-page :is(.mobile-setting,.mobile-select-row,.mobile-toggle-row,.mobile-secondary-action,.theme-choice,.mobile-provider-row,.integration-row) { min-height:48px; height:auto; gap:10px; padding-block:10px; background:var(--panel); border-color:var(--line) }
+#root .mobile-page .mobile-select-row { flex-wrap:wrap }
+#root .mobile-select-row select { flex:1 1 150px; width:auto }
+#root .mobile-page .mobile-toggle-row.on i { background:var(--action) }
+#root .mobile-page :is(.selected,[aria-pressed=true],.is-selected) { border-color:var(--accent); background:var(--tile); color:var(--accent) }
+#root .mobile-page :is(.mobile-danger-action,.cloud-delete-button), #root .drawer-chat-menu .danger, #root [role=alert] { color:var(--danger) }
+#root .mobile-page :is(.mobile-primary,.mobile-send-button), #root .drawer-new-chat, #root button.primary-action { background:var(--action); color:white; border:0; font-weight:600; box-shadow:none }
+#root .mobile-header { flex:0 0 auto; min-height:52px; height:auto; padding:4px 12px; border-color:var(--line) }
+#root .mobile-header button { min-height:44px; min-width:44px }
+#root .mobile-header .mobile-brand { min-width:0 }
+#root .mobile-header .mobile-brand small { font-size:var(--caption); color:var(--muted) }
+#root .mobile-content { min-width:0 }
+#root .jarvis-drawer { overflow-y:auto; overscroll-behavior:contain; padding-inline:14px; max-width:100% }
+#root .jarvis-drawer>* { flex-shrink:0 }
+#root .jarvis-drawer .drawer-history { overflow:visible; flex:auto; min-height:0 }
+#root .drawer-history-list { overflow:visible; flex:auto }
+#root .drawer-chat-row { flex-wrap:wrap; height:auto; background:transparent; border-radius:14px }
+#root .drawer-chat-row.active { background:var(--tile) }
+#root .drawer-chat-menu { position:static; grid-column:1/-1; width:100%; flex-basis:100% }
+#root .drawer-more { padding:8px 0; color:var(--ink) }
+#root .drawer-more button, #root .drawer-more select { background:var(--tile); border-radius:10px; border:0; padding:10px; margin:3px; width:calc(100% - 6px) }
+#root .jarvis-account-menu { background:var(--panel); border-color:var(--line); box-shadow:0 15px 38px #0003 }
+#root :is(.drawer-chat-title strong,.account-menu-user strong,.account-menu-user small) { white-space:normal; overflow-wrap:anywhere }
+#root .drawer-routes { grid-template-columns:repeat(2,minmax(0,1fr)); border-color:var(--line) }
+#root .drawer-routes button { display:flex; align-items:center; padding:8px; gap:6px; background:var(--panel) }
+#root .drawer-routes button svg:last-child { display:none }
+#root .jarvis-drawer-foot { grid-template-columns:1fr 1fr; border-color:var(--line) }
+#root .drawer-identity { grid-column:1/-1 }
+#root .identity {
+  position:absolute; inset:0; z-index:200; overflow:auto; overscroll-behavior:contain;
+  display:flex; flex-direction:column; align-items:center;
+  padding:calc(20px + env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));
+}
+#root .welcome-tour { padding-block:16px }
+.identity-card { width:min(100%,410px); margin:auto; animation:arrive .28s ease-out both }
+.identity-brand { display:flex; align-items:center; gap:8px; font-weight:650; letter-spacing:.18em; color:var(--accent) }
+#root .identity h1 { font-size:calc(2 * var(--body-size)); font-weight:660; letter-spacing:-.035em; line-height:1.14; margin:20px 0 8px }
+#root :is(.identity,.profile-sheet,.preferences) :is(p,small) { margin:6px 0 14px; color:var(--muted); font-size:var(--caption); line-height:1.5 }
+#root :is(.profile-sheet,.identity) fieldset { min-width:0; padding:0; border:0; margin:0 }
+#root :is(.profile-sheet,.identity,.preferences) label { display:block; font-size:var(--caption); color:var(--ink); margin:14px 0; font-weight:550 }
+#root :is(.profile-sheet,.identity,.preferences) :is(button,select,textarea,input:not([type=checkbox])) {
+  display:flex; justify-content:center; align-items:center; gap:8px; width:100%; min-height:46px; padding:11px 14px; margin-top:7px;
+  font-size:var(--body-size); font-weight:450; color:var(--ink); border:1px solid var(--line); border-radius:14px; background:var(--panel); box-shadow:none;
+}
+#root :is(.profile-sheet,.identity,.preferences) button { color:var(--accent); font-weight:550 }
+#root :is(.profile-sheet,.identity,.preferences) button.primary-action { color:white; background:var(--action); border:0 }
+#root :is(.profile-sheet,.identity,.preferences) button:disabled { opacity:.55 }
+#root .identity .text-link { background:transparent; border:0; justify-content:flex-end; padding:4px; margin:0; font-size:var(--caption) }
+#root .secret { position:relative; display:block }
+#root .secret input { padding-right:52px }
+#root .secret button { position:absolute; inset:0 0 0 auto; width:46px; margin:0; padding:0; border:0; background:none }
+.identity meter { width:100% }
+#root .identity [role=alert] { color:var(--danger); margin-top:12px }
+#root .profile-sheet { width:min(100%,600px); max-width:100%; max-height:calc(var(--jarvis-viewport-height,100%) - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border:0; border-radius:24px; padding:0 18px 24px; overscroll-behavior:contain; overflow:auto; animation:arrive .22s ease both }
+#root .profile-sheet header { position:sticky; top:0; background:var(--base); display:flex; align-items:center; justify-content:space-between; z-index:1; padding:6px 0 }
+#root .profile-sheet header button { width:44px; margin:0; padding:0 }
+.profile-title { display:flex; gap:14px; align-items:center; padding:18px 0 }
+.profile-title div { min-width:0 }
+.profile-title img { width:58px; height:58px; border-radius:50% }
+#root .topbar-avatar img { width:40px; height:40px; border-radius:50% }
+.profile-title h1 { font-size:1.4em; margin:0 }
+.metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px }
+#root .profile-sheet .metrics>* { background:var(--tile); border:0; display:grid; justify-content:start; align-content:center; margin:0; text-align:left; padding:14px; gap:4px; border-radius:16px; font-size:var(--caption); color:var(--ink) }
+.metrics b { font-size:1.8em; color:var(--accent) }
+#root :is(.profile-sheet section,.profile-sheet details,.preferences details) { margin:12px 0; padding:14px }
+#root .profile-sheet h2 { font-size:1em; margin:0 0 8px }
+#root summary { font-size:var(--body-size); font-weight:600; line-height:1.4; min-height:44px; padding-block:10px; cursor:pointer }
+#root .preferences .switch-line { display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:44px }
+#root .switch-line input { width:24px; height:24px; accent-color:var(--action) }
+#root .profile-sheet [role=status] { position:sticky; bottom:0; background:var(--tile); color:var(--ink); padding:12px }
+#root .home-inline-message :is(.jarvis-message-content,p,li), #root .plain-message { font-size:var(--body-size); line-height:1.55; user-select:text; -webkit-user-select:text }
+.plain-message { white-space:pre-wrap }
+#root .chat-tools { display:flex; flex-wrap:wrap; align-items:center; margin-top:4px }
+#root .chat-tools button, #root .earlier { border:0; background:none; color:var(--muted); display:grid; place-items:center; padding:6px }
+#root .chat-tools button svg { width:16px; height:16px }
+#root .home-inline-message.user { min-width:min(100%,158px) }
+#root .jarvis-message-content { min-width:0; max-width:100%; color:inherit; overflow-wrap:anywhere; -webkit-user-select:text; user-select:text }
+#root .jarvis-message-content :is(pre,code) { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:var(--caption) }
+#root .jarvis-message-content a { color:var(--accent); text-decoration:underline }
+#root .table-scroll, #root .snippet pre { overflow:auto; max-width:100% }
+#root .table-scroll :is(td,th) { min-width:7em; padding:10px; border:1px solid var(--line) }
+#root .snippet { background:#101929; color:#ecf3ff; border-radius:14px; padding:10px; max-width:100% }
+#root .snippet button { display:block; margin-left:auto; background:#233450; color:white; border-radius:10px; padding:8px 14px; border:0 }
+#root .snippet :is(pre,code) { background:none; color:#e5ecff; white-space:pre }
+.hljs-keyword,.hljs-title { color:#c6acff }
+.hljs-string,.hljs-number { color:#92dfcb }
+.hljs-comment { color:#a7bbd6 }
+#root .home-suggestions button span, #root .home-agent-select { font-size:var(--caption) }
+#root .command-composer textarea { line-height:1.35; height:calc(var(--body-size) * 2.8 + 16px) }
+#root .home-composer-bottom > button, #root .home-attach-wrap>button { width:44px }
+html[data-contrast=true] #root .mobile-shell { --muted:var(--ink); --line:var(--ink) }
+html[data-reduce=true] *, html[data-reduce=true] *::before, html[data-reduce=true] *::after { transition:none!important; animation:none!important; scroll-behavior:auto!important }
+@keyframes arrive { from { opacity:.55; transform:translateY(6px) } to { opacity:1; transform:translateY(0) } }
+@media (max-height:430px) {
+  #root .identity-brand { display:none }
+  #root .identity h1 { margin:0; font-size:1.35em }
+  #root .command-composer textarea { height:calc(var(--body-size) * 1.4 + 14px) }
+}
+@media (max-width:370px) {
+  #root .mobile-page :is(.assistant-overview-grid,.theme-grid,.integration-overview-card) { grid-template-columns:1fr 1fr }
+  #root .home-agent-select { padding:0 6px }
+}
+
+#root .identity .identity-brand { justify-content:flex-start; gap:10px }
+#root .identity .identity-brand canvas { width:66px!important; height:66px!important; flex:none }
+#root .identity .identity-card .secret button { width:44px; margin:0; border:0; background:transparent; padding:0; inset:0 0 0 auto }
+#root .identity .identity-card .secret input { padding-right:48px }
+#root .identity .identity-card button.text-link { background:none; border:none; margin:0; padding:4px; justify-content:flex-end; font-size:var(--caption) }
+#root .command-home .home-ask textarea:focus-visible { outline:0 }
+#root .app-topbar .topbar-actions button.topbar-avatar { background:var(--tile); color:var(--accent) }
+
+#root .identity .identity-brand canvas { margin:0!important }
+#root .profile-sheet header button[aria-label] { flex:0 0 44px; padding:0; width:44px; margin:0 }
+#root .profile-sheet .metrics button[type], #root dialog.profile-sheet .metrics button { display:grid; padding:14px; margin:0; border:none; background:var(--tile); color:var(--ink); font-size:var(--caption) }
+#root .jarvis-drawer .drawer-history-list { display:block }
+#root .jarvis-drawer .drawer-chat-row { display:grid; grid-template-columns:minmax(0,1fr) 44px; padding:4px }
+#root .jarvis-drawer .drawer-chat-open { align-items:flex-start; gap:3px; background:none }
+#root .jarvis-drawer .drawer-chat-open strong { font-size:var(--body-size) }
+#root .jarvis-drawer :is(.drawer-chat-more,.jarvis-drawer-head button) { width:44px }
+#root .preferences .switch-line input[type=checkbox] { min-height:0; margin:0; width:24px; height:24px }
+
+#root .mobile-header button { background:var(--panel); border:1px solid var(--line); color:var(--ink); border-radius:50%; display:flex; justify-content:center; align-items:center }
+#root .mobile-header .return-chat { gap:8px; padding:8px 14px; border:none; background:transparent; font-size:var(--body-size); font-weight:600; color:var(--ink) }
+#root .mobile-header .mobile-header-avatar { background:var(--tile); color:var(--accent) }
+#root .mobile-page :is(.mobile-connection-card,.mobile-provider-row,.assistant-panel,.assistant-tool-card,.assistant-task-row,.assistant-form,.assistant-note,.assistant-module-card,.assistant-section,.integration-card,.integration-segments,.phone-feedback,.video-studio-panel,.learning-skill-card) { background:var(--panel); color:var(--ink); box-shadow:none; border-color:var(--line) }
+#root .mobile-page :is(.assistant-overview-grid,.theme-grid,.mobile-dot-grid,.integration-cards) > * { min-width:0; overflow-wrap:anywhere }
+#root .mobile-page :is(.assistant-welcome-orb,.mobile-mark,.mobile-brand,.settings-device-mark) { background:var(--tile); color:var(--accent); box-shadow:none }
+#root .jarvis-account-menu .account-menu-usage { background:var(--tile); color:var(--ink) }
+
+#root .mobile-page :is(.assistant-head,.assistant-boundary-note,.assistant-data-card,.assistant-task,.integration-card-art,.integration-category-filter,.integrations-search,.integration-network,.integration-flow,.integrations-head,.integration-privacy-note,.mobile-model-banner,.workflow-node,.workflow-core,.workflow-caption,.mobile-info-note,.learning-active,.video-studio-empty,.skydive-state,.availability-pill) {
+  color:var(--ink); background:var(--panel); border-color:var(--line); box-shadow:none; text-shadow:none; backdrop-filter:none;
+}
+#root .mobile-page :is(.availability-pill,.skydive-state,.mobile-model-state,.dot-readiness,.assistant-section-title,.assistant-card-kicker,.workflow-caption,.integration-card-state,.integration-card-title,.integration-card-title strong,.integration-open-button,.assistant-form label,.video-studio-empty strong) { font-size:var(--caption); letter-spacing:normal; white-space:normal; height:auto; color:var(--muted); line-height:1.4 }
+#root .mobile-page :is(.assistant-head,.integrations-head) { position:static; background:none; gap:10px; align-items:center }
+#root .mobile-page :is(.assistant-head button,.integrations-head button,.assistant-head-mark,.integration-open-button) { min-width:44px; color:var(--accent); background:var(--tile); border:0; border-radius:12px }
+#root .mobile-page :is(.assistant-head-mark,.integrations-live-mark,.integration-signal) { display:none }
+#root .mobile-page :is(.assistant-boundary-note,.integrations-search,.integration-category-filter,.mobile-model-banner,.workflow-node,.video-studio-empty) { padding:12px; height:auto; margin-block:8px; border-radius:16px; border:1px solid var(--line) }
+#root .mobile-page :is(.assistant-form-row,.skydive-heading,.dots-status-line) { display:flex; flex-wrap:wrap; gap:8px }
+#root .mobile-page .assistant-form-row label { flex:1 1 145px; min-width:0 }
+#root .mobile-page :is(.mobile-model-banner,.mobile-dot-card) { height:auto; min-height:74px; max-height:none; width:100%; align-items:center; gap:10px; padding:12px; display:grid; grid-template-columns:44px minmax(0,1fr) auto }
+#root .mobile-page .mobile-model-banner div { min-width:0 }
+#root .mobile-page :is(.mobile-model-banner,.mobile-dot-card) :is(strong,small) { display:block; overflow:visible; white-space:normal; text-align:left; max-height:none; line-height:1.4; font-size:var(--caption); color:var(--ink) }
+#root .mobile-page :is(.mobile-model-banner,.mobile-dot-card) strong { font-size:var(--body-size); font-weight:600 }
+#root .mobile-page .mobile-dot-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(325px,100%),1fr)); gap:10px }
+#root .mobile-page .mobile-dot-card .dot-mascot { width:44px; height:44px; position:static; margin:0; grid-column:1; grid-row:1 }
+#root .mobile-page .mobile-dot-card .mobile-dot-copy { grid-column:2; grid-row:1; position:static; margin:0; padding:0 }
+#root .mobile-page .mobile-dot-card .dot-readiness { grid-column:3; grid-row:1; position:static; margin:0; padding:0; font-size:11px }
+#root .mobile-page .mobile-dot-card>svg { display:none }
+#root .mobile-page .workflow-map { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; height:auto; background:none }
+#root .mobile-page .workflow-node { position:static; transform:none; width:auto; min-width:0; margin:0; background:var(--tile); animation:none }
+#root .mobile-page .workflow-node strong { font-size:var(--body-size); color:var(--ink) }
+#root .mobile-page :is(.workflow-map>svg,.workflow-core,.integration-card-art:before,.integration-card-art:after) { display:none }
+#root .mobile-page :is(.skydive-task,textarea) { box-shadow:none }
+#root .mobile-page .integration-card-art { background:var(--tile); min-height:52px }
+#root .mobile-page .integration-card-copy { display:flex; flex-direction:column; align-items:flex-start; padding:12px }
+#root .mobile-page .integration-card-copy p { font-size:var(--caption); color:var(--muted) }
+#root .mobile-page .integration-segments { flex-wrap:wrap; height:auto }
+#root .mobile-page :is(.integration-card-title,.integration-card-title strong,.integrations-brand,.integrations-brand strong,.video-studio-empty,.video-studio-empty small,.image-library-empty span) { font-size:var(--body-size); color:var(--ink); white-space:normal; overflow:visible }
+#root .mobile-page .video-studio-empty { opacity:1 }
+#root .mobile-page .assistant-form label { font-size:var(--caption); color:var(--ink) }
+#root .phone-control-page { min-height:auto }
+
+#root dialog.jarvis-drawer-backdrop {margin:0; padding:0; border:none; width:100%; max-width:100%; height:var(--jarvis-viewport-height,100%); max-height:100%; color:var(--ink)}
+#root dialog.jarvis-drawer-backdrop:not([open]) {display:none}
+#root dialog.jarvis-drawer-backdrop::backdrop {background:transparent}
+#root .jarvis-drawer {overflow-y:auto; overscroll-behavior:contain}
+#root .jarvis-drawer :is(.drawer-routes,.drawer-more,.jarvis-drawer-foot) {flex-shrink:0}
+#root .jarvis-drawer .drawer-history {min-height:110px}
+#root .profile-sheet .metrics>* {position:relative; font-size:var(--caption); border-radius:18px}
+#root .profile-sheet .metrics svg {position:absolute; top:14px; right:14px; width:18px; color:var(--accent)}
+#root .profile-sheet .profile-title {padding-bottom:4px}
+#root .profile-sheet .jump-edit {margin:0 0 16px; color:var(--accent)}
+#root .profile-sheet .recent-activity button {display:flex; justify-content:flex-start; gap:10px; text-align:left; border:none; border-radius:0; padding:10px 0; border-top:1px solid var(--line); background:transparent}
+#root .profile-sheet .recent-activity button span {flex:1}
+.recent-activity img {width:48px; height:48px; object-fit:cover; border-radius:12px}
+#root .settings-result {position:sticky; bottom:0; padding:12px; border:1px solid var(--line); border-radius:14px; color:var(--ink); background:var(--panel); z-index:2}
+#root .library-pager {display:flex; align-items:center; justify-content:center; gap:14px}
+#root .image-library-page :is(.library-pager button,.image-library-grid>div>button) {color:var(--accent); min-height:44px; padding:10px; background:var(--tile); border-radius:12px}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-reduce=true]) #root :is(.identity form,.profile-sheet[open],.profile-sheet .metrics>* ,.welcome-tour .identity-card) {animation:arrive .32s cubic-bezier(.18,.78,.26,1.1)}
+}
+@keyframes arrive {from{opacity:.6; transform:translateY(8px)}to{opacity:1; transform:translateY(0)}}
+
+#root .mobile-page :is(.phone-steps li,.phone-host-field span,.phone-companion-state strong,.phone-requirement,.mobile-settings-title,.mobile-task-field>span,.workflow-panel-head>span,.integration-card-title span,.agent-section-head span,.agent-section-head small,.integration-category-filter span,.integrations-list-head strong,.video-studio-empty small,.mobile-section-title span,.mobile-dot-card .dot-readiness) {font-size:var(--caption); line-height:1.45; letter-spacing:normal; color:var(--muted); white-space:normal; height:auto; max-height:none}
+#root .mobile-page .mobile-dot-card .dot-mascot {position:relative; inset:auto}
+#root .mobile-page .mobile-dot-card .dot-mascot::before, #root .mobile-page .mobile-dot-card .dot-mascot::after {display:none}
+#root .mobile-page .integration-card-title {flex-wrap:wrap; gap:6px}
+#root .mobile-page .integration-card-title>span {padding:2px 6px; background:var(--tile)}
+#root .mobile-page .mobile-primary {box-shadow:none}
+#root .mobile-page :is(.workflow-panel-head,.agent-section-head,.mobile-section-title) {flex-wrap:wrap; gap:6px; height:auto}
+#root .workspace-alert {position:absolute; inset:auto 16px calc(env(safe-area-inset-bottom) + 12px); display:flex; align-items:center; justify-content:space-between; padding:12px; background:var(--panel); color:var(--ink); font-size:var(--body-size); border:1px solid var(--line); border-radius:16px; z-index:40}
+#root .workspace-alert button {min-height:44px; min-width:44px; background:var(--tile); color:inherit; border:none}
+#root .followups {display:flex; overflow:auto; gap:8px; padding:6px 0; flex-shrink:0; max-width:100%}
+#root .followups button {background:var(--tile); color:var(--ink); font-size:var(--caption); border-radius:14px; border:0; padding:8px 12px; min-height:44px; white-space:nowrap}
+#root .mobile-shell[data-theme=light] .topbar-avatar {background:#e4eaf9; color:#17316a}
+html[data-large=true] #root .mobile-page :is(.mobile-select-row,.mobile-setting,.skydive-heading,.settings-page-head,.dots-status-line) {display:flex; align-items:stretch; flex-direction:column; gap:8px; height:auto}
+html[data-large=true] #root .mobile-page .mobile-dot-card .dot-readiness {grid-column:2;grid-row:2}
+html[data-large=true] #root :is(.metrics,.assistant-overview-grid,.drawer-routes) {grid-template-columns:1fr}
+html[data-large=true] #root :is(.preferences,.mobile-page,.identity-card) select {width:100%;height:auto;min-height:50px}
+@media(max-height:480px){#root .followups {display:none}}
+
+#root :is(.home-file-preview,.home-video-preview,.home-image-preview) {background:var(--tile); border:0; box-shadow:none; color:var(--ink); flex-shrink:0}
+#root :is(.home-file-preview,.home-video-preview) {display:flex; padding:6px 8px; min-height:56px; align-items:center; gap:8px}
+#root :is(.home-file-preview,.home-video-preview) :is(span,strong,small) {color:inherit; font-size:var(--caption); line-height:1.4; white-space:normal; overflow-wrap:anywhere}
+#root :is(.home-file-preview,.home-video-preview)>span {flex:1;min-width:0}
+#root :is(.home-file-preview,.home-video-preview)>button {position:static; transform:none; flex:0 0 44px; height:44px; width:44px; background:var(--panel); color:var(--ink); touch-action:manipulation}
+#root .home-image-preview {height:82px; flex-basis:82px}
+#root .home-image-preview button {width:44px;height:44px;top:0;right:0;transform:none}
+#root :is(.mobile-settings-title,.workflow-panel-head,.workflow-panel-head small,.mobile-section-title,.agent-section-head) {font-family:inherit;letter-spacing:normal}

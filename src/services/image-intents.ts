@@ -18,6 +18,7 @@ const EXPLICIT_IMAGE_REQUEST = new RegExp(`^(?:please\\s+)?(?:create|generate|dr
 export function parseImageIntent(prompt: string, hasImageContext: boolean): ImageIntent {
   const clean = prompt.trim().replace(/\s+/g, ' ')
   if (!clean || clean.includes('?') || SHORT_CONVERSATION.test(clean) || QUESTION_START.test(clean) || EXPLANATION_START.test(clean) || /\bhow (?:does|do|can) (?:image|picture) generation work\b/i.test(clean)) return null
+  if (/^(?:debug|fix|review|summarize|read|schedule|remind|translate|compare|calculate|book|search|find|research|plan|help)\b/i.test(clean) || /\b(?:source code|typescript|javascript|python|swift code|shopping list|appointment|business plan|sales forecast)\b/i.test(clean) && !EXPLICIT_IMAGE_REQUEST.test(clean)) return null
   if (EXPLICIT_IMAGE_REQUEST.test(clean)) return 'generate'
   const creativeCommand = /^(?:please\s+)?(?:create|draw|render|generate|make)\s+(?:me\s+)?(?:a|an|the)\s+.{1,120}$/i.test(clean)
   const refersToExistingImage = /\b(?:previous|existing|attached|this|that)\s+(?:image|picture|photo)\b/i.test(clean)
