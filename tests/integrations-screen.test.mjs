@@ -33,3 +33,12 @@ test('integration actions route to existing provider and workspace screens', asy
   assert.match(app, /onModels=\{\(\) => setTab\('settings'\)\}/)
   assert.match(app, /onPhone=\{\(\) => setTab\('phone'\)\}/)
 })
+
+test('GitHub connection status refreshes on authentication changes and app resume', async () => {
+  const screen = await read('src/screens/IntegrationsScreen.tsx')
+  assert.match(screen, /authClient\?\.auth\.onAuthStateChange/)
+  assert.match(screen, /authSubscription\?\.unsubscribe\(\)/)
+  assert.match(screen, /addEventListener\('focus',\s*onFocus\)/)
+  assert.match(screen, /addEventListener\('visibilitychange',\s*onVisibility\)/)
+  assert.match(screen, /removeEventListener\('visibilitychange',\s*onVisibility\)/)
+})

@@ -1,5 +1,6 @@
 import { registerPlugin, Capacitor } from '@capacitor/core'
 import type { CloudProviderId, DeviceCapabilities, GenerateInput, InferenceProvider, ProviderId, ProviderStatus } from './types'
+import { GEMINI_IMAGE_MODEL_ID, requireGeminiImageModel } from './image-model.ts'
 
 type NativeAI = {
   status(): Promise<{ available: boolean; detail: string; model: string; capabilities?: DeviceCapabilities }>
@@ -16,7 +17,7 @@ type NativeCloud = {
   listModels(input: { provider: CloudProviderId }): Promise<{ models: { id: string; name: string }[] }>
   generate(input: { provider: CloudProviderId; model: string; conversationId: string; system: string; prompt: string; images?: { mimeType: string; dataBase64: string }[] }): Promise<{ text: string }>
   cancel(input: { conversationId: string }): Promise<void>
-  generateImage(input: { provider: 'gemini'; conversationId: string; prompt: string; model: string; images?: { mimeType: string; dataBase64: string }[] }): Promise<{ mimeType: string; dataBase64: string; text?: string; model: string }>
+  generateImage(input: { provider: 'gemini'; conversationId: string; prompt: string; model: typeof GEMINI_IMAGE_MODEL_ID; images?: { mimeType: string; dataBase64: string }[] }): Promise<{ mimeType: string; dataBase64: string; text?: string; model: string }>
 }
 const NativeCloudPlugin = registerPlugin<NativeCloud>('CloudAI')
 type NativeOllama = {
@@ -128,15 +129,16 @@ export class CloudInferenceProvider implements InferenceProvider {
       return result.text
     } finally { input.signal?.removeEventListener('abort', abort) }
   }
-  async generateImage(input: { conversationId: string; prompt: string; images?: { mimeType: string; dataBase64: string }[]; signal?: AbortSignal }) {
+  async generateImage(input: { conversationId: string; prompt: string; model: string; images?: { mimeType: string; dataBase64: string }[]; signal?: AbortSignal }) {
     if (this.id !== 'gemini') throw new Error('Image generation is currently implemented only for a configured Google Gemini account.')
+    requireGeminiImageModel(input.model)
     if (!Capacitor.isNativePlatform()) throw new Error('Gemini image generation requires the native iOS app and its Keychain protected Gemini key.')
     if (!await this.hasKey()) throw new Error('Add a Google Gemini API key in Settings before generating images.')
     if (input.signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError')
     const abort = () => { void this.cancel(input.conversationId) }
     input.signal?.addEventListener('abort', abort, { once: true })
     try {
-      return await NativeCloudPlugin.generateImage({ provider: 'gemini', conversationId: input.conversationId, prompt: input.prompt, model: 'gemini-3.1-flash-image', images: input.images })
+      return await NativeCloudPlugin.generateImage({ provider: 'gemini', conversationId: input.conversationId, prompt: input.prompt, model: input.model, images: input.images })
     } finally { input.signal?.removeEventListener('abort', abort) }
   }
   async cancel(conversationId: string) { if (Capacitor.isNativePlatform()) await NativeCloudPlugin.cancel({ conversationId }) }
@@ -186,9 +188,11 @@ export const providers: Record<ProviderId, InferenceProvider> = {
   grok: new CloudInferenceProvider('grok', 'Grok · xAI'),
 }
 
-export type GeminiImageRequest = { conversationId: string; prompt: string; images?: { mimeType: string; dataBase64: string }[]; signal?: AbortSignal }
+export type GeminiImageRequest = { conversationId: string; prompt: string; model: string; images?: { mimeType: string; dataBase64: string }[]; signal?: AbortSignal }
 export async function generateGeminiImage(input: GeminiImageRequest) {
   const provider = providers.gemini
   if (!(provider instanceof CloudInferenceProvider)) throw new Error('Gemini image generation is unavailable.')
   return provider.generateImage(input)
 }
+
+export { GEMINI_IMAGE_MODEL_ID }

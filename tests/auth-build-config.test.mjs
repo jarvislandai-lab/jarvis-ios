@@ -9,6 +9,7 @@ test('iOS Actions build passes Supabase configuration without exposing values', 
   const workflow = read('.github/workflows/ios-unsigned.yml')
   assert.match(workflow, /VITE_SUPABASE_URL:\s*\$\{\{\s*vars\.VITE_SUPABASE_URL\s*\}\}/)
   assert.match(workflow, /VITE_SUPABASE_ANON_KEY:\s*\$\{\{\s*secrets\.VITE_SUPABASE_ANON_KEY\s*\}\}/)
+  assert.match(workflow, /VITE_GITHUB_CLIENT_ID:\s*\$\{\{\s*vars\.VITE_GITHUB_CLIENT_ID\s*\}\}/)
   assert.doesNotMatch(workflow, /VITE_SUPABASE_(?:URL|ANON_KEY):\s*https?:\/\/|VITE_SUPABASE_ANON_KEY:\s*sb_/)
 })
 

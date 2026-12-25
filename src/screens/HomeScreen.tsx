@@ -4,6 +4,7 @@ import { DOTS, type ChatMessage, type DotId } from '../services/types'
 import { VoiceOrb } from './VoiceOrb'
 import { MessageContent } from './MessageContent'
 import { GeneratedImageCard } from './GeneratedImageCard'
+import { DotArtwork } from './DotArtwork'
 import type { GeneratedImage } from '../services/generated-images'
 
 type Props = {
@@ -64,7 +65,7 @@ export function HomeScreen({ name, busy, phase = 'idle', historyCount = 0, initi
         {imageQuotaText && <div className="image-quota-line">{imageQuotaText}</div>}
         <div className="home-composer-top">
           <button type="button" className="home-agent-select" aria-expanded={agentsOpen} onClick={() => setAgentsOpen(value => !value)}><span className="home-agent-dot"/><span>{selected?.name || 'JARVIS'}</span><ChevronDown size={14}/></button>
-          {agentsOpen && <div className="home-agent-menu">{[{ id: 'chat', name: 'JARVIS Assistant' }, ...DOTS].map(agent => <button key={agent.id} type="button" className={dot === agent.id ? 'selected' : ''} onClick={() => { setDot(agent.id as DotId | 'chat'); setAgentsOpen(false) }}>{agent.name}</button>)}</div>}
+          {agentsOpen && <div className="home-agent-menu">{[{ id: 'chat', name: 'JARVIS Assistant' }, ...DOTS].map(agent => <button key={agent.id} type="button" className={dot === agent.id ? 'selected' : ''} onClick={() => { setDot(agent.id as DotId | 'chat'); setAgentsOpen(false) }}>{agent.id === 'chat' ? <span className="home-agent-dot" aria-hidden="true"/> : <DotArtwork dot={agent.id as DotId} label={agent.name} fallback={'icon' in agent ? agent.icon : '✦'} className="home-agent-art"/>}{agent.name}</button>)}</div>}
         </div>
         <textarea value={text} onChange={event => setText(event.target.value)} placeholder="Ask anything..." aria-label="Ask anything" rows={2} enterKeyHint="send" />
         <div className="home-composer-bottom">

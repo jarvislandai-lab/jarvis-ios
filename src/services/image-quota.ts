@@ -3,6 +3,12 @@ import { authClient } from './auth'
 export type ImageQuota = { limit: number; used: number; remaining: number }
 export type ImageReservation = { allowed: boolean; reservationId?: string; quota: ImageQuota }
 
+export function quotaRpcErrorMessage(code?: string) {
+  if (code === 'PGRST202' || code === '42883') return 'The deployed Supabase project is missing the JARVIS image-quota RPCs. Apply supabase/migrations/202612250001_image_generation_quota.sql and refresh the API schema cache.'
+  if (code === '42501' || code === 'PGRST301') return 'Supabase rejected the authenticated image-quota request. Sign in again and confirm the quota RPC execute grants are deployed.'
+  return 'Supabase could not verify image-generation credits. No image was requested. Check the deployed quota migration, authentication, and Supabase availability.'
+}
+
 function quotaPayload(value: unknown): ImageQuota {
   const data = value as Partial<ImageQuota> | null
   if (!data || !Number.isInteger(data.limit) || !Number.isInteger(data.used) || !Number.isInteger(data.remaining)) {
@@ -28,7 +34,7 @@ export async function currentImageUserId() {
 export async function getImageQuota(): Promise<ImageQuota> {
   const client = await authenticatedClient()
   const { data, error } = await client.rpc('jarvis_image_quota_status')
-  if (error) throw new Error('Image quota service is unavailable. Apply the Supabase quota migration before generating images.')
+  if (error) throw new Error(quotaRpcErrorMessage(error.code))
   return quotaPayload(data)
 }
 
@@ -36,7 +42,7 @@ export async function reserveImageGeneration(): Promise<ImageReservation> {
   const client = await authenticatedClient()
   const reservationId = crypto.randomUUID()
   const { data, error } = await client.rpc('jarvis_reserve_image_generation', { p_reservation_id: reservationId })
-  if (error) throw new Error('Secure image quota could not be checked. Apply the Supabase quota migration before generating images.')
+  if (error) throw new Error(quotaRpcErrorMessage(error.code))
   const result = data as { allowed?: boolean; reservation_id?: string } & Partial<ImageQuota>
   const quota = quotaPayload(result)
   if (result.allowed !== true) return { allowed: false, quota }

@@ -5,9 +5,10 @@ import 'fake-indexeddb/auto'
 import { ImageQuotaCommitError, ImageQuotaExceededError, ImagePersistenceError, generateImageForConversation } from '../src/services/image-generation.ts'
 import { parseImageIntent } from '../src/services/image-intents.ts'
 import { deleteGeneratedImages, loadGeneratedImages, saveGeneratedImage } from '../src/services/generated-images.ts'
+import { GEMINI_IMAGE_MODEL_ID } from '../src/services/image-model.ts'
 
 const quota = { limit: 3, used: 1, remaining: 2 }
-const request = { prompt: 'Generate a blue robot image', references: [], conversationId: 'conversation-a', userId: 'user-a', messageId: 'assistant-a' }
+const request = { prompt: 'Generate a blue robot image', references: [], conversationId: 'conversation-a', userId: 'user-a', messageId: 'assistant-a', model: GEMINI_IMAGE_MODEL_ID }
 const success = { mimeType: 'image/png', dataBase64: Buffer.from('real test image payload').toString('base64'), model: 'gemini-3.1-flash-image' }
 
 test('image requests are distinguished from explanations and edits retain source intent', () => {
@@ -16,6 +17,13 @@ test('image requests are distinguished from explanations and edits retain source
   assert.equal(parseImageIntent('Create a professional advertisement for my product', false), 'generate')
   assert.equal(parseImageIntent('Change the car to red', true), 'edit')
   assert.equal(parseImageIntent('Make it blue', false), 'edit')
+})
+
+test('Gemini image model is explicit and unsupported models are rejected rather than substituted', async () => {
+  assert.equal(GEMINI_IMAGE_MODEL_ID, 'gemini-3.1-flash-image')
+  const { requireGeminiImageModel } = await import('../src/services/image-model.ts')
+  assert.doesNotThrow(() => requireGeminiImageModel(GEMINI_IMAGE_MODEL_ID))
+  assert.throws(() => requireGeminiImageModel('gemini-text-model'), /not supported by this JARVIS build/)
 })
 
 test('generated images persist by conversation and user and can be deleted on request', async () => {
@@ -32,7 +40,7 @@ test('a completed provider response consumes one reserved credit and saves the i
   const calls = []
   const result = await generateImageForConversation(request, {
     reserve: async () => { calls.push('reserve'); return { allowed: true, reservationId: 'reservation-1', quota } },
-    generate: async input => { calls.push(['generate', input.images.length]); return success },
+    generate: async input => { calls.push(['generate', input.images.length, input.model]); return success },
     complete: async id => { calls.push(['complete', id]); return { limit: 3, used: 2, remaining: 1 } },
     release: async () => calls.push('release'),
     save: async image => calls.push(['save', image.conversationId, image.userId, image.dataBase64]),
@@ -42,6 +50,7 @@ test('a completed provider response consumes one reserved credit and saves the i
   assert.equal(result.image.userId, 'user-a')
   assert.equal(result.image.messageId, 'assistant-a')
   assert.equal(result.quota.remaining, 1)
+  assert.equal(calls.find(Array.isArray)[2], GEMINI_IMAGE_MODEL_ID)
   assert.deepEqual(calls.map(item => Array.isArray(item) ? item[0] : item), ['reserve', 'generate', 'complete', 'save'])
 })
 
@@ -57,6 +66,34 @@ test('failed or cancelled generation releases its reservation without consuming 
   assert.deepEqual(calls, ['generate', 'release'])
 })
 
+test('a cancellation before provider completion never completes the reserved credit', async () => {
+  const controller = new AbortController()
+  controller.abort()
+  const calls = []
+  await assert.rejects(generateImageForConversation({ ...request, signal: controller.signal }, {
+    reserve: async () => { calls.push('reserve'); return { allowed: true, reservationId: 'reservation-cancelled', quota } },
+    generate: async () => { calls.push('generate'); return success },
+    complete: async () => { calls.push('complete'); return quota },
+    release: async () => { calls.push('release') },
+    save: async () => { calls.push('save') },
+  }), { name: 'AbortError' })
+  assert.deepEqual(calls, ['reserve', 'release'])
+})
+
+test('image edits send the selected prior image as a provider reference', async () => {
+  const reference = { mimeType: 'image/webp', dataBase64: Buffer.from('reference image bytes').toString('base64') }
+  let received
+  await generateImageForConversation({ ...request, references: [reference] }, {
+    reserve: async () => ({ allowed: true, reservationId: 'reservation-edit', quota }),
+    generate: async input => { received = input; return success },
+    complete: async () => ({ limit: 3, used: 2, remaining: 1 }),
+    release: async () => {},
+    save: async () => {},
+  })
+  assert.deepEqual(received.images, [reference])
+  assert.equal(received.model, GEMINI_IMAGE_MODEL_ID)
+})
+
 test('zero quota prevents the provider call', async () => {
   let called = false
   await assert.rejects(generateImageForConversation(request, {
@@ -67,14 +104,16 @@ test('zero quota prevents the provider call', async () => {
   assert.equal(called, false)
 })
 
-test('a successful provider result is preserved in error details if quota commit or local persistence fails', async () => {
+test('uncertain quota commit hides the generated result; confirmed charge with local persistence failure is recoverable', async () => {
+  let savedAfterUncertainCommit = false
   await assert.rejects(generateImageForConversation(request, {
     reserve: async () => ({ allowed: true, reservationId: 'reservation-3', quota }),
     generate: async () => success,
     complete: async () => { throw new Error('network lost after request') },
     release: async () => assert.fail('a generated image must not release an uncertain commit'),
-    save: async () => {},
-  }), error => error instanceof ImageQuotaCommitError && error.image.dataBase64 === success.dataBase64)
+    save: async () => { savedAfterUncertainCommit = true },
+  }), error => error instanceof ImageQuotaCommitError && !('image' in error))
+  assert.equal(savedAfterUncertainCommit, false)
   await assert.rejects(generateImageForConversation(request, {
     reserve: async () => ({ allowed: true, reservationId: 'reservation-4', quota }), generate: async () => success,
     complete: async () => quota, release: async () => {}, save: async () => { throw new Error('disk full') },
