@@ -24,6 +24,8 @@
 		A71000000000000000000009 /* JarvisKeychainPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7100000000000000000000A /* JarvisKeychainPlugin.swift */; };
 		A7100000000000000000000B /* JarvisNotificationsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7100000000000000000000C /* JarvisNotificationsPlugin.swift */; };
 		B22000000000000000000001 /* JarvisVideoPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B22000000000000000000002 /* JarvisVideoPlugin.swift */; };
+		C30000000000000000000001 /* LocalImageGenerationPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000002 /* LocalImageGenerationPlugin.swift */; };
+		C30000000000000000000003 /* StableDiffusion in Frameworks */ = {isa = PBXBuildFile; productRef = C30000000000000000000004 /* StableDiffusion */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -45,6 +47,7 @@
 		A7100000000000000000000A /* JarvisKeychainPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisKeychainPlugin.swift; sourceTree = "<group>"; };
 		A7100000000000000000000C /* JarvisNotificationsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisNotificationsPlugin.swift; sourceTree = "<group>"; };
 		B22000000000000000000002 /* JarvisVideoPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisVideoPlugin.swift; sourceTree = "<group>"; };
+		C30000000000000000000002 /* LocalImageGenerationPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalImageGenerationPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -53,6 +56,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+				C30000000000000000000003 /* StableDiffusion in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -90,6 +94,7 @@
 				A7100000000000000000000A /* JarvisKeychainPlugin.swift */,
 				A7100000000000000000000C /* JarvisNotificationsPlugin.swift */,
 				B22000000000000000000002 /* JarvisVideoPlugin.swift */,
+				C30000000000000000000002 /* LocalImageGenerationPlugin.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
@@ -117,6 +122,7 @@
 			name = App;
 			packageProductDependencies = (
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
+				C30000000000000000000004 /* StableDiffusion */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -149,6 +155,7 @@
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
+				C30000000000000000000005 /* XCRemoteSwiftPackageReference "ml-stable-diffusion" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -196,6 +203,7 @@
 				A71000000000000000000009 /* JarvisKeychainPlugin.swift in Sources */,
 				A7100000000000000000000B /* JarvisNotificationsPlugin.swift in Sources */,
 				B22000000000000000000001 /* JarvisVideoPlugin.swift in Sources */,
+				C30000000000000000000001 /* LocalImageGenerationPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -261,7 +269,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -312,7 +320,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -328,7 +336,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -351,7 +359,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -396,11 +404,27 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		C30000000000000000000005 /* XCRemoteSwiftPackageReference "ml-stable-diffusion" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/ml-stable-diffusion";
+			requirement = {
+				kind = exactVersion;
+				version = 1.1.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		4D22ABE82AF431CB00220026 /* CapApp-SPM */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;
 			productName = "CapApp-SPM";
+		};
+		C30000000000000000000004 /* StableDiffusion */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C30000000000000000000005 /* XCRemoteSwiftPackageReference "ml-stable-diffusion" */;
+			productName = StableDiffusion;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

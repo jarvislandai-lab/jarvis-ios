@@ -2,6 +2,26 @@ import Capacitor
 import Foundation
 import ImageIO
 import Security
+import os
+
+private struct GeminiHTTPFailure: Error {
+    let stage: String
+    let httpStatus: Int
+    let googleStatus: String?
+    let googleCode: Int?
+    let providerMessage: String?
+    let retryAfterSeconds: Double?
+    let details: [String]
+}
+
+private struct GeminiImageFailure: Error {
+    let code: String
+    let message: String
+    let httpStatus: Int?
+    let googleStatus: String?
+    let googleCode: Int?
+    let retryAfterSeconds: Double?
+}
 
 @objc(CloudAIPlugin)
 public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -22,6 +42,7 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
     private var requests: [String: Task<Void, Never>] = [:]
     private var requestTokens: [String: UUID] = [:]
     private let requestLock = NSLock()
+    private let diagnosticLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.jarvisdots.mobile", category: "GeminiImageGeneration")
     // Google docs: https://ai.google.dev/gemini-api/docs/image-generation
     // Keep in sync with src/services/image-model.ts; TypeScript passes this explicitly.
     private let supportedGeminiImageModel = "gemini-3.1-flash-image"
@@ -117,7 +138,7 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["configured": false])
     }
 
-    private func request(_ url: URL, provider: String, key: String, method: String = "GET", body: [String: Any]? = nil) async throws -> [String: Any] {
+    private func request(_ url: URL, provider: String, key: String, method: String = "GET", body: [String: Any]? = nil, stage: String = "provider_request") async throws -> [String: Any] {
         var request = URLRequest(url: url, timeoutInterval: 90)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -131,6 +152,23 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw NSError(domain: "JarvisCloudAI", code: 1, userInfo: [NSLocalizedDescriptionKey: "The provider returned no HTTP response."]) }
         guard (200..<300).contains(http.statusCode) else {
+            if provider == "gemini" {
+                let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                let error = json?["error"] as? [String: Any]
+                let details = (error?["details"] as? [[String: Any]] ?? []).compactMap { item in
+                    [item["reason"] as? String, item["domain"] as? String, item["metadata"] as? String].compactMap { $0 }.joined(separator: " ")
+                }.filter { !$0.isEmpty }
+                let retryAfter = Self.retryAfterSeconds(http.value(forHTTPHeaderField: "Retry-After"))
+                throw GeminiHTTPFailure(
+                    stage: stage,
+                    httpStatus: http.statusCode,
+                    googleStatus: error?["status"] as? String,
+                    googleCode: error?["code"] as? Int,
+                    providerMessage: Self.errorMessage(json ?? [:]).map { Self.sanitizeProviderMessage($0, key: key) },
+                    retryAfterSeconds: retryAfter,
+                    details: details
+                )
+            }
             var message: String?
             if let object = try? JSONSerialization.jsonObject(with: data), let json = object as? [String: Any] { message = Self.errorMessage(json) }
             throw NSError(domain: "JarvisCloudAI", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: message ?? "Provider request failed with HTTP \(http.statusCode)."])
@@ -143,6 +181,25 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         if let error = json["error"] as? [String: Any], let message = error["message"] as? String { return message }
         if let message = json["message"] as? String { return message }
         return nil
+    }
+
+    private static func sanitizeProviderMessage(_ message: String, key: String) -> String {
+        var safe = message.replacingOccurrences(of: key, with: "[redacted]")
+        safe = safe.unicodeScalars.filter { scalar in
+            !CharacterSet.controlCharacters.contains(scalar) || scalar.value == 10 || scalar.value == 9
+        }.map(String.init).joined()
+        return String(safe.prefix(360)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func retryAfterSeconds(_ value: String?) -> Double? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        if let seconds = Double(value) { return min(max(seconds, 0), 86_400) }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+        guard let date = formatter.date(from: value) else { return nil }
+        return min(max(date.timeIntervalSinceNow, 0), 86_400)
     }
 
     @objc func listModels(_ call: CAPPluginCall) {
@@ -193,6 +250,9 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         if imageInputs.count != images.count { call.reject("An image is invalid or exceeds the supported size."); return }
         let requestToken = UUID()
+        let diagnosticId = UUID().uuidString
+        let requestStartedAt = Date()
+        diagnosticLogger.notice("image_request_start id=\(diagnosticId, privacy: .public) model=\(requestedModel, privacy: .public) stage=image_generation")
         prepareRequest(conversationId, token: requestToken)
         let task = Task {
             do {
@@ -277,7 +337,10 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func generateImage(_ call: CAPPluginCall) {
         guard let name = provider(call) else { return }
         guard name == "gemini" else { call.reject("Image generation is currently available only through Google Gemini."); return }
-        guard let key = readKey("gemini") else { call.reject("Save a Google Gemini API key in Settings first.", "KEY_MISSING"); return }
+        guard let key = readKey("gemini") else {
+            diagnosticLogger.notice("image_request_not_started stage=image_generation reason=key_unavailable")
+            call.reject("Save a Google Gemini API key in Settings first.", "INVALID_API_KEY"); return
+        }
         guard let conversationId = call.getString("conversationId"), !conversationId.isEmpty,
               let prompt = call.getString("prompt")?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else {
             call.reject("An image prompt and conversation ID are required."); return
@@ -317,7 +380,7 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
                     "input": inputParts,
                     "response_format": ["type": "image", "mime_type": "image/png", "aspect_ratio": "1:1", "image_size": "1K"]
                 ]
-                let result = try await request(url, provider: "gemini", key: key, method: "POST", body: body)
+                let result = try await request(url, provider: "gemini", key: key, method: "POST", body: body, stage: "image_generation")
                 var generated: [String: Any]?
                 if let direct = result["output_image"] as? [String: Any],
                    (direct["data"] as? String)?.isEmpty == false { generated = direct }
@@ -346,29 +409,67 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
                 try Task.checkCancellation()
                 self.finishRequest(conversationId, token: requestToken)
+                let durationMs = Int(Date().timeIntervalSince(requestStartedAt) * 1000)
+                diagnosticLogger.notice("image_request_end id=\(diagnosticId, privacy: .public) model=\(requestedModel, privacy: .public) stage=image_generation http_status=200 duration_ms=\(durationMs, privacy: .public) result=success")
                 call.resolve(["mimeType": mimeType, "dataBase64": data, "model": requestedModel, "text": result["output_text"] as? String ?? ""])
             } catch {
-                if Task.isCancelled || error is CancellationError { call.reject("Image generation was cancelled. No image was returned.", "CANCELLED") }
-                else { call.reject(Self.geminiImageFailure(error), "GEMINI_IMAGE_FAILED") }
+                if Task.isCancelled || error is CancellationError {
+                    let durationMs = Int(Date().timeIntervalSince(requestStartedAt) * 1000)
+                    diagnosticLogger.notice("image_request_end id=\(diagnosticId, privacy: .public) model=\(requestedModel, privacy: .public) stage=image_generation http_status=0 type=REQUEST_CANCELLED duration_ms=\(durationMs, privacy: .public) result=cancelled")
+                    call.reject("[REQUEST_CANCELLED] Image generation was cancelled. No image was returned.", "REQUEST_CANCELLED")
+                }
+                else {
+                    let failure = Self.geminiImageFailure(error, model: requestedModel)
+                    let durationMs = Int(Date().timeIntervalSince(requestStartedAt) * 1000)
+                    diagnosticLogger.error("image_request_end id=\(diagnosticId, privacy: .public) model=\(requestedModel, privacy: .public) stage=image_generation http_status=\(failure.httpStatus ?? 0, privacy: .public) google_status=\(failure.googleStatus ?? "none", privacy: .public) google_code=\(failure.googleCode ?? 0, privacy: .public) type=\(failure.code, privacy: .public) retry_after_s=\(failure.retryAfterSeconds ?? 0, privacy: .public) duration_ms=\(durationMs, privacy: .public) result=failure")
+                    call.reject(failure.message, failure.code)
+                }
             }
             self.finishRequest(conversationId, token: requestToken)
         }
         storeRequest(conversationId, token: requestToken, task: task)
     }
 
-    private static func geminiImageFailure(_ error: Error) -> String {
-        let failure = error as NSError
-        if failure.domain == NSURLErrorDomain {
-            return "Gemini could not be reached. Check the network and retry; no image was returned."
+    private static func geminiImageFailure(_ error: Error, model: String) -> GeminiImageFailure {
+        let http = error as? GeminiHTTPFailure
+        let urlError = error as NSError
+        let code: String
+        let explanation: String
+        if error is CancellationError || urlError.code == NSURLErrorCancelled {
+            code = "REQUEST_CANCELLED"; explanation = "Image generation was cancelled. No image was returned."
+        } else if urlError.domain == NSURLErrorDomain {
+            code = "NETWORK_ERROR"; explanation = "Gemini could not be reached. Check the network and try again."
+        } else if let http {
+            let providerText = http.providerMessage.map { " Google: \($0)" } ?? ""
+            let retryText = http.retryAfterSeconds.map { " Retry-After: \(Int(ceil($0))) s." } ?? ""
+            let details = (http.details + [http.googleStatus ?? "", http.providerMessage ?? ""]).joined(separator: " ").lowercased()
+            if details.contains("api_key_invalid") || details.contains("invalid api key") || details.contains("api key not valid") {
+                code = "INVALID_API_KEY"; explanation = "Google rejected the saved Gemini API key. Update it in JARVIS Settings."
+            } else { switch http.httpStatus {
+            case 400: code = "GOOGLE_INVALID_REQUEST"; explanation = "Gemini rejected this image request. Check its prompt and reference-image format."
+            case 401: code = "INVALID_API_KEY"; explanation = "Google rejected the saved Gemini API key. Update it in JARVIS Settings."
+            case 403:
+                if details.contains("billing") || details.contains("payment") || details.contains("billing_required") || details.contains("free tier") {
+                    code = "GOOGLE_BILLING_REQUIRED"; explanation = "Google requires billing or an eligible image-generation plan for this project."
+                } else {
+                    code = "GOOGLE_PERMISSION_DENIED"; explanation = "Google denied image-generation access for this project or API key."
+                }
+            case 404: code = "GOOGLE_MODEL_UNAVAILABLE"; explanation = "Gemini image model \(model) is unavailable to this API key or project. No substitute model was used."
+            case 429:
+                if details.contains("quota") || details.contains("quota_exceeded") {
+                    code = "GOOGLE_PROJECT_QUOTA_EXHAUSTED"; explanation = "The Google project image-generation quota is exhausted. Check the project quota and billing settings."
+                } else {
+                    code = "GOOGLE_RATE_LIMITED"; explanation = "Google temporarily rate limited image generation. Wait before you try again."
+                }
+            case 500...599: code = "UNKNOWN_PROVIDER_ERROR"; explanation = "Google’s image service returned a server error. Try again later."
+            default: code = "UNKNOWN_PROVIDER_ERROR"; explanation = "Gemini image generation failed. No image was returned."
+            } }
+            return GeminiImageFailure(code: code, message: "[\(code)] \(explanation) (HTTP \(http.httpStatus); Google status: \(http.googleStatus ?? "unknown"); Google code: \(http.googleCode ?? 0); model: \(model); stage: \(http.stage)).\(providerText)\(retryText)", httpStatus: http.httpStatus, googleStatus: http.googleStatus, googleCode: http.googleCode, retryAfterSeconds: http.retryAfterSeconds)
+        } else if urlError.domain == "JarvisCloudAI", urlError.code == 6 {
+            code = "IMAGE_RESPONSE_INVALID"; explanation = "Gemini did not return a valid decodable image. No image credit was completed."
+        } else {
+            code = "UNKNOWN_PROVIDER_ERROR"; explanation = "Gemini image generation failed. No image was returned."
         }
-        switch failure.code {
-        case 400: return "Gemini rejected the image request. Check the prompt, reference-image format, and selected image model."
-        case 401: return "Gemini rejected the saved API key. Update the key in JARVIS Settings."
-        case 403: return "This Gemini project does not have permission or billing access for image generation. Check Google AI Studio or Cloud project access."
-        case 404: return "The selected Gemini image model is unavailable to this API key or project. No substitute model was used."
-        case 429: return "Gemini image generation is rate limited or the project quota is exhausted. Wait and retry."
-        case 6: return failure.localizedDescription
-        default: return "Gemini image generation failed (HTTP or provider error code \(failure.code)). No image was returned."
-        }
+        return GeminiImageFailure(code: code, message: "[\(code)] \(explanation) (model: \(model); stage: image_generation).", httpStatus: nil, googleStatus: nil, googleCode: nil, retryAfterSeconds: nil)
     }
 }

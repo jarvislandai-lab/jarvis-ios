@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowUp, AudioLines, ChevronDown, Clock3, FileText, Paperclip, Sparkles, X } from 'lucide-react'
+import { ArrowUp, AudioLines, ChevronDown, Clock3, FileText, ImagePlus, Paperclip, Sparkles, X } from 'lucide-react'
 import { DOTS, type ChatMessage, type DotId } from '../services/types'
 import { VoiceOrb } from './VoiceOrb'
 import { MessageContent } from './MessageContent'
@@ -18,6 +18,7 @@ type Props = {
   imageQuotaText?: string
   generatedImages?: GeneratedImage[]
   onRegenerateImage?: (image: GeneratedImage) => void
+  onGenerateImage?: (prompt: string, provider: 'local' | 'gemini') => void
   onAsk: (text: string, dot: DotId | 'chat') => void
   onVoice: (dot: DotId | 'chat') => void
   onHistory?: () => void
@@ -36,12 +37,15 @@ type Props = {
   onRemoveVideo?: (index: number) => void
 }
 
-export function HomeScreen({ name, busy, phase = 'idle', historyCount = 0, initialAgent = 'chat', messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo }: Props) {
+export function HomeScreen({ name, busy, phase = 'idle', historyCount = 0, initialAgent = 'chat', messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onGenerateImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo }: Props) {
   const [text, setText] = useState('')
   const [dot, setDot] = useState<DotId | 'chat'>(initialAgent)
   const [agentsOpen, setAgentsOpen] = useState(false)
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
   const [showConversation, setShowConversation] = useState(false)
+  const [imagePanelOpen, setImagePanelOpen] = useState(false)
+  const [imagePrompt, setImagePrompt] = useState('')
+  const [imageProvider, setImageProvider] = useState<'local' | 'gemini'>('local')
   useEffect(() => setDot(initialAgent), [initialAgent])
   const size = Math.min(210, Math.max(132, Math.min(window.innerWidth * .52, window.innerHeight * .29)))
   const selected = DOTS.find(item => item.id === dot)
@@ -69,6 +73,7 @@ export function HomeScreen({ name, busy, phase = 'idle', historyCount = 0, initi
         </div>
         <textarea value={text} onChange={event => setText(event.target.value)} placeholder="Ask anything..." aria-label="Ask anything" rows={2} enterKeyHint="send" />
         <div className="home-composer-bottom">
+          <button type="button" className="home-image-generate-toggle" aria-label="Open image generation" aria-expanded={imagePanelOpen} onClick={() => setImagePanelOpen(value => !value)}><ImagePlus size={18}/></button>
           <div className="home-attach-wrap">
             <button type="button" aria-label="Add attachment" onClick={() => setAttachmentsOpen(value => !value)}><Paperclip size={19}/></button>
           {attachmentsOpen && <div className="home-attach-menu"><button type="button" onClick={() => { onCamera?.(); setAttachmentsOpen(false) }}>Camera</button><button type="button" onClick={() => { onPhotos?.(); setAttachmentsOpen(false) }}>Photo Library</button><button type="button" onClick={() => { onVideos?.(); setAttachmentsOpen(false) }}>Videos</button><button type="button" onClick={() => { onFiles?.(); setAttachmentsOpen(false) }}>Files</button><button type="button" onClick={() => { onDocuments?.(); setAttachmentsOpen(false) }}>Documents</button></div>}
@@ -77,6 +82,15 @@ export function HomeScreen({ name, busy, phase = 'idle', historyCount = 0, initi
           {text.trim() || imagePreviews.length || filePreviews.length || videoPreviews.length ? <button type="submit" className="home-send" aria-label="Send" disabled={busy}><ArrowUp size={20}/></button> : <button type="button" className="home-send home-voice" aria-label="Talk to JARVIS" disabled={busy} onClick={() => onVoice(dot)}><AudioLines size={20}/></button>}
         </div>
       </form>
+      {imagePanelOpen && <form className="image-generation-panel" onSubmit={event => { event.preventDefault(); if (imagePrompt.trim() && !busy) { onGenerateImage?.(imagePrompt.trim(), imageProvider); setShowConversation(true) } }}>
+        <div className="image-generation-panel-head"><div><span>JARVIS IMAGE STUDIO</span><strong>Create an image</strong></div><button type="button" aria-label="Close image generation" onClick={() => setImagePanelOpen(false)}><X size={17}/></button></div>
+        <label className="image-provider-select"><span>Provider</span><select value={imageProvider} onChange={event => setImageProvider(event.target.value as 'local' | 'gemini')}><option value="local">Local On-Device · Private</option><option value="gemini">Gemini · Cloud</option></select></label>
+        {imageProvider === 'gemini' && <p className="image-provider-disclosure">Your prompt is sent to Google Gemini. Cloud access and charges may apply.</p>}
+        <label className="image-generation-prompt"><span>Describe your image</span><textarea value={imagePrompt} onChange={event => setImagePrompt(event.target.value)} placeholder="A cinematic view of…" rows={3}/></label>
+        {busy && activity.toLowerCase().includes('generat') && <div className="image-generation-progress" role="status"><span>{activity}</span><progress max={100} value={Number(activity.match(/(\d+)%/)?.[1] || 0)}/></div>}
+        <button className="image-generation-submit" type="submit" disabled={!imagePrompt.trim() || busy}><Sparkles size={16}/>{busy ? 'Generating…' : 'Generate Image'}</button>
+        {imageQuotaText && <small className="image-generation-quota">{imageQuotaText}</small>}
+      </form>}
       {notice && <div className="home-attachment-notice" role="status">{notice}</div>}
     </div>
   </section>

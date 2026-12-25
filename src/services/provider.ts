@@ -1,6 +1,7 @@
 import { registerPlugin, Capacitor } from '@capacitor/core'
 import type { CloudProviderId, DeviceCapabilities, GenerateInput, InferenceProvider, ProviderId, ProviderStatus } from './types'
 import { GEMINI_IMAGE_MODEL_ID, requireGeminiImageModel } from './image-model.ts'
+import { GeminiImageProviderError, mapNativeGeminiImageError } from './image-provider-errors.ts'
 
 type NativeAI = {
   status(): Promise<{ available: boolean; detail: string; model: string; capabilities?: DeviceCapabilities }>
@@ -20,6 +21,56 @@ type NativeCloud = {
   generateImage(input: { provider: 'gemini'; conversationId: string; prompt: string; model: typeof GEMINI_IMAGE_MODEL_ID; images?: { mimeType: string; dataBase64: string }[] }): Promise<{ mimeType: string; dataBase64: string; text?: string; model: string }>
 }
 const NativeCloudPlugin = registerPlugin<NativeCloud>('CloudAI')
+type NativeLocalImageResult = { imageId: string; mimeType: 'image/png'; dataBase64: string; model: string; filePath: string; createdAt: string; width: number; height: number }
+type NativeLocalImage = {
+  status(): Promise<{ modelId: string; installed: boolean; availableStorageBytes: number; downloadBytes: number; minimumIOS: string; license: string; licenseURL: string; offlineInference: boolean; imageToImage: boolean }>
+  installModel(input: { acceptModelLicense: boolean }): Promise<{ installed: boolean; modelId: string; downloadedBytes: number }>
+  deleteModel(): Promise<{ installed: boolean }>
+  generate(input: { conversationId: string; prompt: string }): Promise<NativeLocalImageResult>
+  cancel(input: { conversationId: string }): Promise<{ cancelled: boolean }>
+  addListener(event: 'localImageProgress', listener: (event: { conversationId?: string; percent: number; completedBytes?: number; totalBytes?: number; step?: number; steps?: number; stage: string }) => void): Promise<{ remove(): Promise<void> }>
+}
+const NativeLocalImagePlugin = registerPlugin<NativeLocalImage>('LocalImageGeneration')
+
+export async function localImageModelStatus() {
+  if (!Capacitor.isNativePlatform()) throw new Error('Local image generation requires the native iPhone app.')
+  return NativeLocalImagePlugin.status()
+}
+
+export async function installLocalImageModel(onProgress?: (percent: number) => void, signal?: AbortSignal) {
+  if (!Capacitor.isNativePlatform()) throw new Error('The local model can only be installed in the native iPhone app.')
+  if (signal?.aborted) throw new DOMException('Model download cancelled', 'AbortError')
+  const listener = await NativeLocalImagePlugin.addListener('localImageProgress', event => {
+    if (event.stage === 'download') onProgress?.(event.percent)
+  })
+  const abort = () => { void NativeLocalImagePlugin.cancel({ conversationId: 'model-install' }) }
+  signal?.addEventListener('abort', abort, { once: true })
+  try { return await NativeLocalImagePlugin.installModel({ acceptModelLicense: true }) }
+  finally { signal?.removeEventListener('abort', abort); await listener.remove() }
+}
+
+export async function deleteLocalImageModel() {
+  if (!Capacitor.isNativePlatform()) throw new Error('The local model can only be removed in the native iPhone app.')
+  return NativeLocalImagePlugin.deleteModel()
+}
+
+export async function generateLocalImage(input: { conversationId: string; prompt: string; signal?: AbortSignal; onProgress?: (percent: number) => void }) {
+  if (!Capacitor.isNativePlatform()) throw new Error('Local image generation requires the native iPhone app.')
+  const model = await NativeLocalImagePlugin.status()
+  if (!model.installed) throw new Error('Install the local Stable Diffusion model in Settings before generating an image.')
+  if (input.signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError')
+  const listener = await NativeLocalImagePlugin.addListener('localImageProgress', event => {
+    if (event.conversationId === input.conversationId && event.stage === 'inference') input.onProgress?.(event.percent)
+  })
+  const abort = () => { void NativeLocalImagePlugin.cancel({ conversationId: input.conversationId }) }
+  input.signal?.addEventListener('abort', abort, { once: true })
+  try { return await NativeLocalImagePlugin.generate({ conversationId: input.conversationId, prompt: input.prompt }) }
+  finally { input.signal?.removeEventListener('abort', abort); await listener.remove() }
+}
+
+export async function cancelLocalImage(conversationId: string) {
+  if (Capacitor.isNativePlatform()) await NativeLocalImagePlugin.cancel({ conversationId })
+}
 type NativeOllama = {
   configure(input: { endpoint: string }): Promise<{ endpoint: string }>
   listModels(): Promise<{ models: { id: string; name: string; sizeBytes?: number }[] }>
@@ -133,12 +184,14 @@ export class CloudInferenceProvider implements InferenceProvider {
     if (this.id !== 'gemini') throw new Error('Image generation is currently implemented only for a configured Google Gemini account.')
     requireGeminiImageModel(input.model)
     if (!Capacitor.isNativePlatform()) throw new Error('Gemini image generation requires the native iOS app and its Keychain protected Gemini key.')
-    if (!await this.hasKey()) throw new Error('Add a Google Gemini API key in Settings before generating images.')
-    if (input.signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError')
+    if (!await this.hasKey()) throw new GeminiImageProviderError({ code: 'INVALID_API_KEY', modelId: input.model, message: 'Google rejected or could not find the saved Gemini API key. Update it in JARVIS Settings.' })
+    if (input.signal?.aborted) throw new GeminiImageProviderError({ code: 'REQUEST_CANCELLED', modelId: input.model, message: 'Image generation was cancelled. No image was returned.' })
     const abort = () => { void this.cancel(input.conversationId) }
     input.signal?.addEventListener('abort', abort, { once: true })
     try {
       return await NativeCloudPlugin.generateImage({ provider: 'gemini', conversationId: input.conversationId, prompt: input.prompt, model: input.model, images: input.images })
+    } catch (cause) {
+      throw mapNativeGeminiImageError(cause, input.model)
     } finally { input.signal?.removeEventListener('abort', abort) }
   }
   async cancel(conversationId: string) { if (Capacitor.isNativePlatform()) await NativeCloudPlugin.cancel({ conversationId }) }

@@ -18,5 +18,6 @@ final class JarvisBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(JarvisNotificationsPlugin())
         bridge?.registerPluginInstance(JarvisKeychainPlugin())
         bridge?.registerPluginInstance(JarvisVideoPlugin())
+        bridge?.registerPluginInstance(LocalImageGenerationPlugin())
     }
 }

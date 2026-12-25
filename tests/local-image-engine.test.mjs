@@ -1,0 +1,163 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const nativePath = new URL('../ios/App/App/LocalImageGenerationPlugin.swift', import.meta.url)
+const projectPath = new URL('../ios/App/App.xcodeproj/project.pbxproj', import.meta.url)
+const bridgePath = new URL('../ios/App/App/CapacitorView.swift', import.meta.url)
+const appPath = new URL('../src/IOSApp.tsx', import.meta.url)
+const providerPath = new URL('../src/services/provider.ts', import.meta.url)
+
+test('native local image engine is target-registered and uses Apple Core ML StableDiffusion', async () => {
+  const [native, project, bridge] = await Promise.all([readFile(nativePath, 'utf8'), readFile(projectPath, 'utf8'), readFile(bridgePath, 'utf8')])
+  assert.match(project, /https:\/\/github\.com\/apple\/ml-stable-diffusion/)
+  assert.match(project, /kind = exactVersion;\s*version = 1\.1\.1/)
+  assert.match(project, /productName = StableDiffusion/)
+  assert.match(project, /LocalImageGenerationPlugin\.swift in Sources/)
+  assert.match(project, /IPHONEOS_DEPLOYMENT_TARGET = 16\.2/)
+  assert.match(bridge, /registerPluginInstance\(LocalImageGenerationPlugin\(\)\)/)
+  assert.match(native, /import StableDiffusion/)
+  assert.match(native, /StableDiffusionPipeline\(resourcesAt: modelDirectory/)
+  assert.match(native, /resourcesAt: modelDirectory, controlNet: \[\], configuration:/)
+  assert.match(native, /resourcesAt: directory, controlNet: \[\], configuration:/)
+  assert.match(native, /generateImages\(configuration: settings\)/)
+  assert.match(native, /\.cpuAndNeuralEngine/)
+  assert.match(native, /reduceMemory: true/)
+})
+
+test('model install is on demand, pinned, size checked, SHA-256 verified and atomically persisted', async () => {
+  const native = await readFile(nativePath, 'utf8')
+  assert.match(native, /c63580e549bc0ca6c27381d0640c1eb1b68b00b1/)
+  assert.match(native, /apple\/coreml-stable-diffusion-v1-5/)
+  assert.match(native, /URLQueryItem\(name: "limit", value: "100"\)/)
+  assert.match(native, /2_136_308_629/)
+  assert.match(native, /acceptModelLicense/)
+  assert.match(native, /SHA256\(\)/)
+  assert.match(native, /hasher\.update\(data: chunk\)/)
+  assert.match(native, /actual == item\.sha256/)
+  assert.match(native, /unique\.count == 27, expectedComponentsPresent/)
+  assert.match(native, /five files for each of five model components/)
+  assert.match(native, /\^\[0-9a-f\]\{64\}\$/)
+  assert.match(native, /item\.lfs\?\.oid \?\? self\.sha256ForRegularFiles\[item\.path\]/)
+  assert.match(native, /files\.allSatisfy\(\{ \$0\.size > 0/)
+  assert.match(native, /item\.size/)
+  assert.match(native, /Models\/\\\(modelID\)/)
+  assert.match(native, /moveItem\(at: staging, to: modelDirectory\)/)
+  assert.match(native, /try\? FileManager\.default\.removeItem\(at: staging\)/)
+  assert.match(native, /UnetChunk1\.mlmodelc/)
+  assert.match(native, /UnetChunk2\.mlmodelc/)
+  assert.match(native, /VAEEncoder\.mlmodelc/)
+  assert.match(native, /vocab\.json/)
+  assert.match(native, /merges\.txt/)
+  assert.doesNotMatch(native, /\.mlmodelc.*Resources|Bundle\.main.*model/i)
+})
+
+test('model-install cancellation reaches the active URLSession download and removes staging safely', async () => {
+  const native = await readFile(nativePath, 'utf8')
+  assert.match(native, /cancellation\[token\] = cancelFlag/)
+  assert.match(native, /private var activeDownload: URLSessionDownloadTask\?/)
+  assert.match(native, /task\?\.cancel\(\)/)
+  assert.match(native, /cancellation\.bind\(task\)/)
+  assert.match(native, /cancellation\.cancel\(\)/)
+  assert.match(native, /withTaskCancellationHandler/)
+  assert.match(native, /private func checkInstallCancellation/)
+  assert.match(native, /Model download was cancelled\. The installed model was preserved\./)
+})
+
+test('download success unbinds its URLSession task and transfers the temporary file to the caller', async () => {
+  const native = await readFile(nativePath, 'utf8')
+  assert.match(native, /finish\(\.success\(\(file, response\)\), downloadTask: task as\? URLSessionDownloadTask\)/)
+  assert.match(native, /if let downloadTask \{ cancellation\?\.unbind\(downloadTask\) \}/)
+  assert.match(native, /let temporaryFile = self\.completedFile; self\.completedFile = nil/)
+  assert.match(native, /if case \.failure = result, let temporaryFile/)
+})
+
+test('download cancellation cancels the active task and completion reports the error path', async () => {
+  const native = await readFile(nativePath, 'utf8')
+  assert.match(native, /func cancel\(\)[\s\S]*?task\?\.cancel\(\)/)
+  assert.match(native, /func bind\(_ task: URLSessionDownloadTask\)[\s\S]*?if shouldCancel \{ task\.cancel\(\) \}/)
+  assert.match(native, /if let error \{ finish\(\.failure\(error\), downloadTask: task as\? URLSessionDownloadTask\); return \}/)
+  assert.match(native, /if let downloadTask \{ cancellation\?\.unbind\(downloadTask\) \}/)
+})
+
+test('failed downloads remove a moved temporary file and clear delegate lifecycle references', async () => {
+  const native = await readFile(nativePath, 'utf8')
+  const finish = native.slice(native.indexOf('private func finish(_ result:'), native.indexOf('\n}\n\n/// Native'))
+  assert.match(finish, /self\.continuation = nil/)
+  assert.match(finish, /self\.session = nil/)
+  assert.match(finish, /self\.task = nil/)
+  assert.match(finish, /self\.cancellation = nil/)
+  assert.match(finish, /self\.completedFile = nil/)
+  assert.match(finish, /if case \.failure = result, let temporaryFile \{ try\? FileManager\.default\.removeItem\(at: temporaryFile\) \}/)
+})
+
+test('delegate resumes its checked continuation exactly once across callback races', async () => {
+  const native = await readFile(nativePath, 'utf8')
+  const finish = native.slice(native.indexOf('private func finish(_ result:'), native.indexOf('\n}\n\n/// Native'))
+  assert.match(finish, /lock\.lock\(\)[\s\S]*?guard let continuation = self\.continuation else/)
+  assert.match(finish, /self\.continuation = nil[\s\S]*?lock\.unlock\(\)/)
+  assert.equal((finish.match(/continuation\.resume\(with: result\)/g) || []).length, 1)
+})
+
+test('native inference has real cancellation, step progress, memory guard and persistent verified PNG output', async () => {
+  const native = await readFile(nativePath, 'utf8')
+  assert.match(native, /os_proc_available_memory\(\)/)
+  assert.match(native, /CancellationError\(\)/)
+  assert.match(native, /progressHandler|generateImages\(configuration: settings\)/)
+  assert.match(native, /"stage": "inference"/)
+  assert.match(native, /pngData\(\)/)
+  assert.match(native, /GeneratedImages/)
+  assert.match(native, /options: \.atomic/)
+  assert.match(native, /saved\.starts\(with: Data\(\[0x89, 0x50, 0x4e, 0x47\]\)\)/)
+  assert.match(native, /"filePath": destination\.path/)
+  assert.match(native, /pipeline\.unloadResources\(\)/)
+  assert.match(native, /disableSafety: true/)
+})
+
+test('chat uses native generation for the default on-device provider and keeps Gemini explicit', async () => {
+  const [app, provider] = await Promise.all([readFile(appPath, 'utf8'), readFile(providerPath, 'utf8')])
+  assert.match(app, /generateLocalImage\(/)
+  assert.match(app, /settings\.provider === 'gemini'/)
+  assert.match(app, /Local image-to-image editing is not available yet/)
+  assert.match(app, /generateImageForConversation\(/)
+  assert.match(provider, /registerPlugin<NativeLocalImage>\('LocalImageGeneration'\)/)
+  assert.match(provider, /cancelLocalImage/)
+  assert.match(provider, /localImageModelStatus/)
+})
+
+test('chat composer exposes image studio with local default and explicit Gemini selection', async () => {
+  const [home, app] = await Promise.all([readFile(new URL('../src/screens/HomeScreen.tsx', import.meta.url), 'utf8'), readFile(appPath, 'utf8')])
+  assert.match(home, /aria-label="Open image generation"/)
+  assert.match(home, /JARVIS IMAGE STUDIO/)
+  assert.match(home, /value=\{imageProvider\}/)
+  assert.match(home, /value="local">Local On-Device/)
+  assert.match(home, /value="gemini">Gemini/)
+  assert.match(home, /Generate Image/)
+  assert.match(app, /onGenerateImage=\{\(prompt, provider\) => \{ void send\(prompt, false, false, undefined, conversation, \[\], \[\], provider\) \}\}/)
+  assert.match(app, /requestedImageProvider \? requestedImageProvider === 'gemini'/)
+})
+
+test('Capacitor bridge registers the exact plugin name and methods used by TypeScript', async () => {
+  const [native, bridge, provider] = await Promise.all([readFile(nativePath, 'utf8'), readFile(bridgePath, 'utf8'), readFile(providerPath, 'utf8')])
+  assert.match(native, /jsName = "LocalImageGeneration"/)
+  assert.match(bridge, /registerPluginInstance\(LocalImageGenerationPlugin\(\)\)/)
+  for (const method of ['status', 'installModel', 'deleteModel', 'generate', 'cancel']) {
+    assert.match(native, new RegExp(`name: "${method}"`))
+    assert.match(provider, new RegExp(`\\.${method}\\(`))
+  }
+  assert.match(native, /"localImageProgress"/)
+  assert.match(provider, /addListener\('localImageProgress'/)
+})
+
+test('mock quota/provider orchestration is isolated from native inference and leaves production quota unchanged', async () => {
+  const [app, quota, native] = await Promise.all([
+    readFile(appPath, 'utf8'),
+    readFile(new URL('../src/services/image-quota.ts', import.meta.url), 'utf8'),
+    readFile(nativePath, 'utf8')
+  ])
+  assert.match(app, /reserve: async \(\) => \{\s*const reserved = await reserveImageGeneration\(\)/)
+  assert.match(app, /complete: async id => \{ const quota = await completeImageGeneration\(id\)/)
+  assert.match(quota, /jarvis_reserve_image_generation/)
+  assert.match(quota, /jarvis_complete_image_generation/)
+  assert.doesNotMatch(native, /jarvis_reserve_image_generation|service_role|VITE_SUPABASE/)
+})

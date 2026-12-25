@@ -2,6 +2,7 @@ import type { GeneratedImage } from './generated-images'
 import type { ImageQuota } from './image-quota'
 
 export class ImageQuotaExceededError extends Error {
+  readonly code = 'USER_IMAGE_LIMIT_REACHED' as const
   constructor() { super('You have used all 3 image generations available for your account.'); this.name = 'ImageQuotaExceededError' }
 }
 export class ImageQuotaCommitError extends Error {
