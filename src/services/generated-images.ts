@@ -1,4 +1,7 @@
-export type GeneratedImage = { id: string; userId: string; conversationId: string; messageId: string; mimeType: string; dataBase64: string; prompt: string; model: string; text?: string; createdAt: number }
+import type { LocalImageMode } from './local-image-prompt'
+
+export type ImageMetadata = { durationMs?: number; seed?: number; mode?: LocalImageMode; negativePrompt?: string; steps?: number; width?: number; height?: number }
+export type GeneratedImage = ImageMetadata & { id: string; userId: string; conversationId: string; messageId: string; mimeType: string; dataBase64: string; prompt: string; model: string; text?: string; createdAt: number }
 
 const DB_NAME = 'jarvis-generated-images-v1'
 const STORE = 'images'

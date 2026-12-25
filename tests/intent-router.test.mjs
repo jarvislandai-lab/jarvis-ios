@@ -54,7 +54,7 @@ test('the Home composer forwards its selected local generation mode into chat su
     readFile(new URL('../src/IOSApp.tsx', import.meta.url), 'utf8'),
   ])
   assert.match(home, /onAsk\(text, dot, imageMode\)/)
-  assert.match(app, /const askFromHome = \(text: string, dot: DotId \| 'chat', imageMode: LocalImageMode = 'fast'\)/)
+  assert.match(app, /const askFromHome = \(text: string, dot: DotId \| 'chat', imageMode: LocalImageMode = 'balanced'\)/)
   assert.match(app, /send\(text, false, false, undefined, base, chatImages, chatFiles, undefined, imageMode\)/)
 })
 
@@ -83,4 +83,11 @@ test('missing document and document-creation limitations are explained without r
   assert.match(app, /taskModes\.current\.set\(base\.id, transitionTaskMode/)
   assert.equal(naturalConversationFailure(new Error('network request failed')), 'I couldn’t reach the selected AI provider just now. Check your connection and try again.')
   assert.equal(naturalConversationFailure(new Error('opaque internal source-selection stack')), 'I couldn’t complete that request with the selected AI provider. Please try again or choose another provider in Settings.')
+})
+
+test('explicit studio actions take precedence over active tasks and conversational commands', () => {
+  for (const prompt of ['yes','trim this video','Open settings','a copper teapot']) {
+    assert.equal(routeConversationIntent(prompt, {imageAction:'generate',activeMode:'ACTIVE_VIDEO_TASK',hasVideo:true}).kind,'IMAGE_GENERATION')
+    assert.equal(routeConversationIntent(prompt, {imageAction:'edit'}).kind,'IMAGE_EDIT')
+  }
 })

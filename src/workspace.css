@@ -1,0 +1,236 @@
+html, body, #root {
+  min-width: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body { position: fixed; inset: 0 }
+#root {
+  position: absolute;
+  top: var(--viewport-top, 0px);
+  height: var(--jarvis-viewport-height, 100%);
+  min-height: 0;
+  --bottom: env(safe-area-inset-bottom);
+}
+.jarvis-keyboard-open #root { --bottom: 0px }
+#root .mobile-shell {
+  --base: #0c111c;
+  --panel: #171f30;
+  --tile: #202c42;
+  --line: #303d53;
+  --ink: #f0f4ff;
+  --muted: #abb9d2;
+  --accent: #a6bdff;
+  --jarvis-text: var(--ink);
+  height: 100%;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--bottom) env(safe-area-inset-left);
+  background: var(--base);
+  color: var(--ink);
+  container-type: size;
+}
+#root .mobile-shell[data-theme=light] {
+  color-scheme: light;
+  --base: #f3f6fb;
+  --panel: white;
+  --tile: #e2eafa;
+  --line: #ccd6e8;
+  --ink: #15233c;
+  --muted: #465878;
+  --accent: #304db2;
+}
+#root [data-theme=blue] { --base: #09172c; --panel: #13294a }
+#root [data-theme=violet] { --base: #141126; --panel: #241f39; --accent: #ccbaff }
+#root [data-theme=cyan] { --base: #081a22; --panel: #102c39; --accent: #85dffa }
+#root [data-theme=glass] { --panel: #212a3a }
+#root [data-theme=minimal] { --base: #101113; --panel: #222326 }
+.mobile-shell:before, .command-home .home-particle-field, .command-home .home-orb-wrap:before,
+.command-home .home-orb-wrap:after, .command-home:before, .command-home:after { display:none }
+#root .mobile-content { animation:none; padding-bottom:12px }
+#root .mobile-shell.is-home .mobile-content {
+  overflow: hidden;
+  padding: 0 12px 8px;
+  max-width: 760px;
+}
+#root .home.command-home {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0,1fr);
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  gap: 0;
+  min-height: 0;
+  background: none;
+  color: var(--ink);
+  animation: none;
+}
+#root .command-home button { box-shadow:none; min-height:44px; min-width:44px }
+#root .app-topbar {
+  position:static;
+  display:grid;
+  grid-template-columns:44px minmax(0,1fr) auto;
+  padding:4px 0;
+  min-height:0;
+  border-bottom:1px solid var(--line);
+}
+#root .app-topbar :is(.topbar-model-wrap,.topbar-actions) { min-width:0; max-width:100%; position:static }
+#root .app-topbar button { background:none; color:var(--ink); border:none }
+#root .app-topbar .topbar-avatar, #root .app-topbar button.is-active { background:var(--tile); color:var(--accent) }
+#root .topbar-model-select { max-width:100%; font-size:16px }
+#root .topbar-model-select span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.chat-feed { overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere }
+.feed-content { min-height:100%; display:flex; flex-direction:column; padding:12px 0; gap:12px }
+#root .home-command-hero { flex:none; margin:auto; padding:16px 0; min-height:0; pointer-events:none }
+#root .home-orb-wrap { width:120px; height:120px; margin:auto; pointer-events:none }
+#root .home-orb-wrap canvas { filter:none }
+#root .home-system-status { color:var(--accent); letter-spacing:.18em; font:600 12px system-ui; margin:12px auto; background:none; border:none; box-shadow:none }
+#root .home-welcome h1 { color:var(--ink); font-size:clamp(22px,6vw,32px); text-shadow:none }
+#root .home-welcome p, #root .temporary-chat-note { color:var(--muted); font-size:15px }
+#root .home-suggestions button, #root .home-chat-task-toggle {
+  color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:14px; font-size:14px;
+}
+#root .home-suggestions button span, #root .home-chat-task-toggle button { color:var(--ink) }
+#root .command-home:has(.home-ask textarea:focus) :is(.home-command-hero,.home-suggestions,.home-chat-task-toggle),
+.jarvis-keyboard-open .home-command-hero, .jarvis-keyboard-open .home-suggestions, .jarvis-keyboard-open .home-chat-task-toggle { display:none }
+#root .command-home :is(.home-inline-conversation,.home-inline-messages) {
+  display:block; height:auto; min-height:0; max-height:none; overflow:visible;
+  margin:0; padding:0; background:none; border:none; box-shadow:none;
+}
+#root .home-inline-head { display:none }
+#root .home-inline-message {
+  width:100%; max-width:100%; margin:0 0 18px; border:0; padding:8px;
+  color:var(--ink); background:none; font-size:16px;
+}
+#root .home-inline-message.user { width:fit-content; max-width:89%; margin-left:auto; padding:12px 16px; background:var(--tile); border-radius:20px 20px 5px 20px }
+#root .home-inline-message :is(p,li,.message-content) { font-size:16px; line-height:1.55; color:inherit }
+#root .home-inline-message small { color:var(--muted); font-size:11px }
+#root .home-composer-zone { position:static; padding:0; margin:0; min-width:0 }
+#root .home.command-home .home-ask.command-composer {
+  position:static; display:grid; grid-template-columns:minmax(0,1fr) auto;
+  grid-template-rows:auto auto; gap:0; padding:6px 8px;
+  border:1px solid var(--line); background:var(--panel); border-radius:23px;
+  box-shadow:none; backdrop-filter:none; overflow:visible; transform:none;
+}
+#root .home-ask:focus-within { outline:1px solid var(--accent) }
+#root .command-composer textarea {
+  grid-column:1/-1; grid-row:1; width:100%; padding:8px; margin:0;
+  height:60px; min-height:0; line-height:22px; resize:none; color:var(--ink); background:none;
+}
+#root .command-composer textarea::placeholder { color:var(--muted) }
+#root .home-composer-top { grid-row:2; grid-column:1; position:static }
+#root .home-composer-bottom { grid-row:2; grid-column:2; position:static; gap:2px; margin:0; padding:0; border:0 }
+#root .home-composer-hint, #root .home-active-dot-clear { display:none }
+#root .home-attach-wrap { position:static }
+#root .home-composer-bottom>button, #root .home-agent-select, #root .home-attach-wrap>button {
+  color:var(--ink); background:none; border:0; height:44px; border-radius:50%;
+}
+#root .home-agent-select { max-width:100%; color:var(--accent); font-size:14px; background:var(--tile); border-radius:22px }
+#root .home-agent-select span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#root .home-composer-bottom .home-send, #root .studio-submit { background:#4660d6; color:white }
+#root .command-home :is(.chat-dot-selector,.chat-command-picker,.topbar-model-menu,.home-attach-menu) {
+  position:absolute; inset:auto 0 calc(var(--composer-height, 0px) + 6px); margin:auto; width:100%; max-width:480px;
+  max-height:calc(100% - var(--composer-height, 0px) - 12px); overflow:auto; overscroll-behavior:contain;
+  display:block; padding:6px; border:1px solid var(--line); border-radius:20px;
+  background:var(--panel); color:var(--ink); transform:none; animation:none; z-index:30;
+  box-shadow:0 12px 32px #0003;
+}
+#root .command-home .topbar-model-menu { top:54px; bottom:auto; max-height:calc(100% - 60px) }
+
+#root .command-home :is(.chat-dot-option,.topbar-model-menu button,.chat-command-picker button) {
+  display:grid; grid-template-columns:36px minmax(0,1fr) 28px; gap:10px;
+  width:100%; align-items:center; height:auto; padding:10px; text-align:left;
+  color:var(--ink); background:none; border:0; border-radius:14px;
+}
+#root .command-home :is(.chat-dot-option,.topbar-model-menu button).selected { background:var(--tile); color:var(--accent) }
+#root .command-home :is(.chat-dot-selector,.topbar-model-menu,.chat-command-picker,.home-attach-menu) :is(button,strong,small,span) {
+  min-width:0; color:inherit; white-space:normal; overflow-wrap:anywhere; text-shadow:none;
+}
+#root .command-home :is(.chat-dot-selector,.topbar-model-menu,.chat-command-picker) strong { display:block; font:600 15px system-ui }
+#root .command-home :is(.chat-dot-selector,.topbar-model-menu,.chat-command-picker) small { display:block; color:var(--muted); font:13px/1.4 system-ui }
+#root .command-home .chat-dot-option-art, #root .command-home .chat-dot-option-art img {
+  position:static; display:grid; place-items:center; width:36px; height:36px; margin:0;
+  object-fit:contain; overflow:hidden; transform:none; animation:none; filter:none;
+}
+dialog::backdrop { background:#040812aa }
+#root .studio, #root .image-viewer {
+  position:fixed; inset:var(--viewport-top,0px) 0 auto; margin:auto;
+  top:calc(var(--viewport-top,0px) + env(safe-area-inset-top));
+  max-height:calc(var(--jarvis-viewport-height,100%) - env(safe-area-inset-top) - var(--bottom));
+  width:min(100%,520px); max-width:100%; padding:18px; overflow:auto;
+  color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:20px;
+}
+.studio-form, .studio-form label { display:grid; gap:12px; min-width:0 }
+.studio-form header { display:flex; align-items:center; justify-content:space-between }
+.studio-form :is(input:not([type=checkbox]),textarea,select,button), .image-viewer button {
+  padding:10px; border:1px solid var(--line); border-radius:12px; min-height:44px; background:var(--tile); color:var(--ink); min-width:0; width:100%;
+}
+.studio-form header button { width:44px }
+.studio-form small { color:var(--muted); line-height:1.5 }
+.studio-form summary { padding-block:12px }
+.studio-form button:disabled { opacity:.55 }
+#root .image-viewer { width:100%; height:100%; padding:0; background:#050810; border:0 }
+#root .image-viewer img { width:100%; height:100%; max-height:none; object-fit:contain }
+#root .image-viewer button { position:absolute; right:12px; top:12px; width:44px; z-index:2 }
+#root .generated-image-card figcaption { flex-wrap:wrap; gap:6px }
+#root .generated-image-card figcaption div { flex-wrap:wrap }
+#root .generated-image-card button { min-width:44px; min-height:44px }
+
+#root .mobile-chat-page .mobile-composer-tools { background:var(--panel) }
+#root .mobile-setup-backdrop, #root .voice-screen, #root .jarvis-account-menu { overflow:auto; max-height:100% }
+#root .auth-experience { position:absolute }
+#root [data-theme=light] :is(.mobile-header,.mobile-page,.mobile-chat-page) { color-scheme:dark; background:#131c2e; color:#eef4ff; --ink:#eef4ff; --muted:#abb9d2; --panel:#171f30 }
+@container (max-height: 360px) {
+  #root .app-topbar { padding:0 }
+  #root .command-composer textarea { height:40px }
+  #root .home.command-home .home-ask.command-composer { padding-block:0 }
+  #root .chat-model-strip { display:none }
+  #root .mobile-chat-head { min-height:0; height:auto; padding:0; margin:0 }
+  #root .mobile-chat-page textarea { height:40px; min-height:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  *, *::before, *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important }
+}
+
+#root .home-command-hero { display:flex; flex-direction:column; align-items:center; height:auto; max-height:none; gap:4px; text-align:center }
+#root .home-welcome { display:block; max-width:100% }
+#root .home-welcome h1 { margin:6px 0; font-weight:600; letter-spacing:-.035em }
+#root .home-welcome p { margin:0 }
+#root .home-suggestions { display:grid; gap:8px }
+#root .home-suggestions button { display:grid; grid-template-columns:22px 1fr 16px; align-items:center; gap:10px; padding:12px 16px; text-align:left; color:var(--accent) }
+#root .home-suggestions button svg:last-child { transform:rotate(-90deg) }
+#root .home-chat-task-toggle { align-self:center; display:flex; align-items:center; padding:3px; border-radius:24px }
+#root .home-chat-task-toggle > * { padding:10px 24px; font-weight:500; border:0; border-radius:22px; background:none }
+#root .home-chat-task-toggle .selected { background:var(--tile); color:var(--accent) }
+#root .home-agent-select { display:flex; width:auto; align-items:center; gap:6px; padding:0 12px }
+#root .home-ask .chat-dot-option { justify-items:stretch; background:none; letter-spacing:normal }
+#root .home-ask .chat-dot-option.selected { background:var(--tile) }
+#root .home-ask .chat-dot-option > span:nth-child(2) { padding:0; margin:0; text-align:left }
+#root .home-ask .chat-dot-selector-head { color:var(--ink); letter-spacing:normal }
+#root .home-ask .chat-dot-selector-head button { width:44px }
+#root .home-ask .home-attach-menu button { width:100%; background:none; border-radius:12px }
+#root .topbar-actions .topbar-avatar { background:var(--tile); color:var(--accent) }
+
+@container (max-height:360px) {
+
+  #root .chat-dot-selector-head, #root .chat-command-picker-head { display:none }
+}
+
+#root .home-welcome :is(h1,p) { display:block }
+#root .retry-image { border:1px solid var(--line); color:var(--accent); border-radius:16px; background:var(--panel) }
+#root .mobile-chat-page .mobile-composer { display:flex; flex-direction:column; max-height:100%; min-height:0; margin-top:0; overflow:visible }
+#root .mobile-composer :is(.home-file-preview,.mobile-video-attachment,.chat-image-attachments) { min-height:0; overflow:auto }
+#root .mobile-chat-page .conversation-attach-menu { max-height:calc(var(--jarvis-viewport-height,100dvh) - 60px); overflow:auto }
+#root .mobile-chat-page .mobile-composer-tools { flex-shrink:0 }
+#root .jarvis-account-menu { bottom:auto; max-height:calc(100% - env(safe-area-inset-top) - 72px) }
+#root .generated-image-card { background:#15233c; color:#eef4ff }
+#root .home-image-previews { max-width:100%; overflow:auto }
+#root .command-home .home-attachment-notice { color:var(--ink); overflow-wrap:anywhere }
+
+#root .mobile-chat-page .mobile-composer-tools { position:static }
+#root .mobile-chat-page .conversation-attach-wrap { position:static }
+#root .mobile-chat-page { position:relative }
+#root .mobile-chat-page .conversation-attach-menu { bottom:52px; max-height:calc(100% - 52px) }
+#root .mobile-setup-backdrop { padding-block:max(16px,env(safe-area-inset-top)) max(16px,var(--bottom)) }
+#root .studio-form label:has(input[type=checkbox]) { display:flex; align-items:center }
+#root .studio-form input[type=checkbox] { width:22px; height:22px; flex:none }
+#root .mobile-shell[data-theme=light] .topbar-actions .topbar-avatar { background:var(--tile); color:var(--accent) }
+#root .mobile-shell :focus-visible { outline:2px solid var(--accent); outline-offset:-2px }

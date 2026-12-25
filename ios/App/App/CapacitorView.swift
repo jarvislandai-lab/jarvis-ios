@@ -1,5 +1,10 @@
 import SwiftUI
 import Capacitor
+import WebKit
+
+private final class JarvisWebView: WKWebView {
+    override var inputAccessoryView: UIView? { nil }
+}
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
@@ -10,6 +15,10 @@ public struct CapacitorView: UIViewControllerRepresentable {
 }
 
 final class JarvisBridgeViewController: CAPBridgeViewController {
+    override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
+        JarvisWebView(frame: frame, configuration: configuration)
+    }
+
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(LocalAIPlugin())
         bridge?.registerPluginInstance(JarvisVoicePlugin())

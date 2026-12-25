@@ -1,9 +1,18 @@
-export type LocalImageMode = 'fast' | 'quality'
+export type LocalImageMode = 'fast' | 'balanced' | 'quality'
+export type ImageOptions = { seed?: number; negativePrompt?: string; edit?: boolean }
+export const presets = { fast: 'Fast - 12 steps', balanced: 'Balanced - 20 steps', quality: 'High Quality - 30 steps' }
 
-/** Expand a user's brief visual idea without changing its requested subject. */
+export function validSeed(value: string) {
+  return value === '' || (/^\d{1,10}$/.test(value) && Number(value) <= 0xffffffff)
+}
+
+// Keep the subject first in CLIP's limited context. Never impose a camera,
+// medium or style on an existing description.
 export function professionalizeLocalImagePrompt(prompt: string): string {
   const clean = prompt.trim().replace(/\s+/g, ' ')
-  if (!clean) return ''
-  if (/^tonight[.!]?$/i.test(clean)) return 'Tonight: a cinematic city skyline after dusk, warm windows against a deep blue night sky, realistic reflections, balanced professional composition, and atmospheric lighting.'
-  return `${clean}. Professional composition, deliberate camera framing, controlled subject-appropriate lighting, believable materials and surface detail, balanced color grading, and a polished high-detail finish. Preserve the requested subject and scene; do not introduce unrelated subjects.`
+  const subject = clean.replace(/^(?:please\s+)?(?:generate|create|draw|render|make)(?: me)?\s+(?:(?:a|an|the)\s+)?(?:image|picture)\s+of\s+(?=\S)/i, '')
+  if (/^tonight[.!]?$/i.test(subject)) return 'Tonight, night sky, evening light'
+  if (/^(?:a |an )?(?:city|skyline|village) at night[.!]?$/i.test(subject)) return subject + ', illuminated windows'
+  if (/^(?:a )?portrait of [\w -]{1,32}$/i.test(subject)) return subject + ', eyes in focus'
+  return subject
 }

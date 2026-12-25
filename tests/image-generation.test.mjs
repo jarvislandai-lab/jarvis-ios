@@ -34,7 +34,7 @@ test('image creation phrases win over edit context and ordinary conversation', (
   assert.equal(parseImageIntent('Change the lighting', true), 'edit')
   assert.equal(parseImageIntent('Make it cinematic', false), null)
   assert.equal(parseImageIntent('Add mountains', false), null)
-  assert.match(professionalizeLocalImagePrompt('Tonight'), /city skyline after dusk/i)
+  assert.match(professionalizeLocalImagePrompt('Tonight'), /^Tonight, night sky/i)
   assert.equal(routeConversationIntent('Tonight').kind, 'IMAGE_GENERATION')
   assert.equal(routeConversationIntent('A beautiful city at night').kind, 'IMAGE_GENERATION')
   assert.equal(routeConversationIntent('Explain why cities use street lights').kind, 'CHAT')
@@ -53,11 +53,10 @@ test('chat submission keeps new image requests on the local image path and store
 
 test('short local prompts gain professional detail without replacing the requested subject', () => {
   const result = professionalizeLocalImagePrompt('A beautiful city at night')
-  assert.match(result, /^A beautiful city at night\./)
-  assert.match(result, /professional composition/i)
-  assert.match(result, /camera framing/i)
-  assert.match(result, /subject-appropriate lighting/i)
-  assert.match(result, /Preserve the requested subject and scene/)
+  assert.equal(result, 'A beautiful city at night')
+  assert.equal(professionalizeLocalImagePrompt('Generate an image of a city at night'), 'a city at night, illuminated windows')
+  const detailed = 'Flat ink illustration of a rose, from above, diffuse light, no shadows'
+  assert.equal(professionalizeLocalImagePrompt(detailed), detailed)
   assert.equal(professionalizeLocalImagePrompt('  '), '')
 })
 
@@ -171,4 +170,34 @@ test('the Supabase migration scopes quota to auth.uid and serializes concurrent 
   assert.match(sql, /status = 'released'/)
   assert.match(sql, /app_metadata.*is_admin/s)
   assert.doesNotMatch(sql, /grant .*service_role/i)
+})
+
+test('local output keeps the native PNG, seed, timing and mode across reload', async () => {
+  const metadata = { mode:'balanced', seed:0, negativePrompt:'blur', steps:20, width:512, height:512, durationMs:9500 }
+  const model = 'sd15-coreml-split-einsum'
+  const result = await generateImageForConversation({...request,model,conversationId:'local-reload'}, {
+    reserve: async () => ({allowed:true,reservationId:'reserved',quota}),
+    generate: async () => ({...success,model,...metadata}),
+    complete: async () => quota,
+    release: async () => assert.fail('successful generation released'),
+    save: saveGeneratedImage,
+  })
+  const [stored] = await loadGeneratedImages('local-reload',request.userId)
+  assert.equal(stored.id,result.image.id)
+  assert.equal(stored.dataBase64,success.dataBase64)
+  for (const [key,value] of Object.entries(metadata)) assert.equal(stored[key],value)
+  await deleteGeneratedImages('local-reload',request.userId)
+})
+
+test('cancelled native result cannot consume credit after returning to JavaScript', async () => {
+  const controller = new AbortController()
+  let released = false
+  await assert.rejects(generateImageForConversation({...request,signal:controller.signal}, {
+    reserve: async () => ({allowed:true,reservationId:'reservation',quota}),
+    generate: async () => { controller.abort(); return success },
+    complete: async () => assert.fail('cancelled generation charged'),
+    release: async () => { released = true },
+    save: async () => assert.fail('cancelled generation saved'),
+  }), {name:'AbortError'})
+  assert.equal(released,true)
 })

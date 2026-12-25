@@ -4,7 +4,7 @@ const CONVERSATIONS = 'jarvis.mobile.conversations.v1'
 const accountConversationsKey = (userId: string) => `jarvis.mobile.conversations.v2.${userId}`
 const SETTINGS = 'jarvis.mobile.settings.v1'
 const SKYDIVE_HISTORY = 'jarvis.mobile.skydive.v1'
-export type MobileTheme = 'midnight' | 'blue' | 'violet' | 'cyan' | 'glass' | 'minimal'
+export type MobileTheme = 'midnight' | 'blue' | 'violet' | 'cyan' | 'glass' | 'minimal' | 'light'
 export type MobileSettings = { provider: ProviderId; selectedModel: string; selectionMode: 'automatic' | 'manual'; ollamaEndpoint: string; selectedDot: DotId; voiceEnabled: boolean; speakReplies: boolean; autonomousLearning: boolean; localOnly: boolean; language: string; voiceIdentifier: string; speechRate: number; theme: MobileTheme; userName: string }
 export type SkydiveRecord = { id: string; task: string; result: string; createdAt: number; steps: { dot: DotId; state: string }[] }
 export const DEFAULT_SETTINGS: MobileSettings = { provider: 'foundation', selectedModel: '', selectionMode: 'automatic', ollamaEndpoint: '', selectedDot: 'personal', voiceEnabled: false, speakReplies: false, autonomousLearning: false, localOnly: true, language: 'auto', voiceIdentifier: '', speechRate: 0.48, theme: 'midnight', userName: '' }

@@ -19,7 +19,7 @@ test('every iOS text control uses at least 16px and text autosizing remains stab
 })
 
 test('visual viewport tracking keeps the app shell and composer in the visible keyboard viewport', async () => {
-  const app = await read('src/IOSApp.tsx')
+  const app = await read('src/services/viewport.ts')
   const css = await read('src/ios-app.css')
   assert.match(app, /window\.visualViewport/)
   assert.match(app, /--jarvis-viewport-height/)
@@ -47,4 +47,14 @@ test('responsive shell prevents horizontal overflow and accounts for safe areas 
   assert.match(css, /@media\(orientation:landscape\)/)
   assert.match(plist, /UIInterfaceOrientationLandscapeLeft/)
   assert.match(plist, /UIInterfaceOrientationLandscapeRight/)
+})
+
+test('native resize, browser keyboard, rotation, pinch and dismissal use a single frame', async () => {
+  const {viewportFrame} = await import('../src/services/viewport.ts')
+  const keyboard = {height:360,offsetTop:56,scale:1}
+  assert.deepEqual(viewportFrame(false,844,keyboard), {height:360,top:56})
+  assert.deepEqual(viewportFrame(true,422,keyboard), {height:422,top:0})
+  assert.deepEqual(viewportFrame(false,390,{...keyboard,height:190}), {height:190,top:56})
+  assert.deepEqual(viewportFrame(false,844,{...keyboard,scale:2}), {height:844,top:0})
+  assert.deepEqual(viewportFrame(false,844,null), {height:844,top:0})
 })

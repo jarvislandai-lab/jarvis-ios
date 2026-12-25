@@ -165,24 +165,29 @@ test('chat composer exposes image studio with local default and explicit Gemini 
   assert.match(home, /value="gemini">Gemini/)
   assert.match(home, /Generate Image/)
   assert.match(home, /Cancel image generation/)
-  assert.match(app, /onGenerateImage=\{\(prompt, provider, mode\) => \{ void send\(prompt, false, false, undefined, conversation, \[\], \[\], provider, mode\) \}\}/)
+  assert.match(app, /onGenerateImage=\{\(prompt, provider, mode, options\) => \{ void send\(prompt, false, false, undefined, conversation, \[\], \[\], provider, mode, options\) \}\}/)
   assert.match(app, /const useGemini = requestedImageProvider === 'gemini'/)
 })
 
-test('Fast and Quality modes reach native step and output-size configuration', async () => {
+test('preset choices reach native inference without downscaling', async () => {
   const [home, app, provider, native] = await Promise.all([
     readFile(new URL('../src/screens/HomeScreen.tsx', import.meta.url), 'utf8'),
     readFile(appPath, 'utf8'),
     readFile(providerPath, 'utf8'),
     readFile(nativePath, 'utf8')
   ])
-  assert.match(home, /Fast.*12 steps.*384 px output/)
-  assert.match(home, /Quality.*28 steps.*512 px output/)
-  assert.match(app, /requestedImageMode: LocalImageMode = 'fast'/)
+  const {presets, validSeed} = await import('../src/services/local-image-prompt.ts')
+  assert.deepEqual(Object.keys(presets), ['fast','balanced','quality'])
+  for (const seed of ['', '0', '4294967295']) assert.ok(validSeed(seed))
+  for (const seed of ['-1','4294967296','1.25','2e3']) assert.equal(validSeed(seed),false)
+  assert.match(home, /Object.entries\(presets\)/)
+  assert.match(app, /requestedImageMode: LocalImageMode = 'balanced'/)
   assert.match(app, /mode: requestedImageMode/)
-  assert.match(provider, /mode: LocalImageMode/)
-  assert.match(native, /let stepCount = mode == "quality" \? 28 : 12/)
-  assert.match(native, /maximumOutputDimension: CGFloat = mode == "quality" \? 512 : 384/)
+  assert.match(provider, /seed: input.seed, negativePrompt: input.negativePrompt/)
+  assert.match(native, /mode == "fast" \? 12 : \(mode == "quality" \? 30 : 20\)/)
+  assert.match(native, /settings.schedulerType = .dpmSolverMultistepScheduler/)
+  assert.match(native, /UIImage\(cgImage: image\).pngData\(\)/)
+  assert.doesNotMatch(native, /maximumOutputDimension|jpegData/)
 })
 
 test('Capacitor bridge registers the exact plugin name and methods used by TypeScript', async () => {

@@ -9,12 +9,13 @@ export type ConversationIntent =
 
 export type ConversationTaskMode = 'NORMAL_CHAT' | 'ACTIVE_DOCUMENT_TASK' | 'ACTIVE_RESEARCH_TASK' | 'ACTIVE_CODE_TASK' | 'ACTIVE_VIDEO_TASK' | 'ACTIVE_COMPUTER_TASK' | 'ACTIVE_IMAGE_TASK' | 'ACTIVE_BUSINESS_TASK' | 'ACTIVE_SECURITY_TASK'
 
-export type IntentContext = { hasAttachedDocument?: boolean; hasDocumentLibrary?: boolean; hasVideo?: boolean; hasImageContext?: boolean; previousMessages?: Array<{ role: string; text: string }>; activeMode?: ConversationTaskMode }
+export type IntentContext = { imageAction?: 'generate' | 'edit'; hasAttachedDocument?: boolean; hasDocumentLibrary?: boolean; hasVideo?: boolean; hasImageContext?: boolean; previousMessages?: Array<{ role: string; text: string }>; activeMode?: ConversationTaskMode }
 
 const DOC_REF = /\b(?:this|that|the|attached|uploaded|previous)\s+(?:pdf|document|file|report|spreadsheet|presentation|attachment)\b|\b(?:pdf|document|file|report|spreadsheet|presentation)\s+(?:i|we)\s+(?:attached|uploaded|opened)\b|\bpage\s+\d+\b/i
 const DOC_TASK = /\b(?:document|pdf|file|report|spreadsheet|presentation|attachment|csv|xlsx|docx)\b/i
 
 export function routeConversationIntent(input: string, context: IntentContext = {}): ConversationIntent {
+  if (context.imageAction) return { kind: context.imageAction === 'edit' ? 'IMAGE_EDIT' : 'IMAGE_GENERATION', resetMode: false, retrieveDocuments: false }
   const text = input.trim()
   if (/^(?:let'?s\s+chat|back\s+to\s+(?:normal\s+)?chat|return\s+to\s+(?:normal\s+)?chat|stop\s+(?:this\s+)?task|cancel\s+(?:this\s+)?task)[.!\s]*$/i.test(text)) return { kind: 'CHAT', resetMode: true, retrieveDocuments: false }
 

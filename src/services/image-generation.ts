@@ -1,4 +1,4 @@
-import type { GeneratedImage } from './generated-images'
+import type { GeneratedImage, ImageMetadata } from './generated-images'
 import type { ImageQuota } from './image-quota'
 
 export class ImageQuotaExceededError extends Error {
@@ -14,7 +14,7 @@ export class ImagePersistenceError extends Error {
   constructor(image: GeneratedImage, quota: ImageQuota, options?: ErrorOptions) { super('The image was generated and charged, but could not be saved to this conversation.', options); this.image = image; this.quota = quota; this.name = 'ImagePersistenceError' }
 }
 
-export type GenerationResult = { mimeType: string; dataBase64: string; text?: string; model: string }
+export type GenerationResult = ImageMetadata & { mimeType: string; dataBase64: string; text?: string; model: string }
 export type ImageGenerationDependencies = {
   reserve(): Promise<{ allowed: boolean; reservationId?: string; quota: ImageQuota }>
   generate(input: { prompt: string; images: { mimeType: string; dataBase64: string }[]; conversationId: string; model: string; signal?: AbortSignal }): Promise<GenerationResult>
@@ -42,9 +42,11 @@ export async function generateImageForConversation(input: {
     if (input.signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError')
     dependencies.onStatus?.('generating')
     const result = await dependencies.generate({ prompt: input.prompt, images: input.references, conversationId: input.conversationId, model: input.model, signal: input.signal })
+    if (input.signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError')
     if (!result.dataBase64 || !['image/png', 'image/jpeg', 'image/webp'].includes(result.mimeType)) throw new Error('The image provider returned no supported image. No credit was used.')
     generationSucceeded = true
-    const image: GeneratedImage = { id: crypto.randomUUID(), userId: input.userId, conversationId: input.conversationId, messageId: input.messageId, mimeType: result.mimeType, dataBase64: result.dataBase64, prompt: input.prompt, model: result.model, createdAt: (dependencies.now || Date.now)() }
+    const { durationMs, seed, mode, negativePrompt, steps, width, height } = result
+    const image: GeneratedImage = { durationMs, seed, mode, negativePrompt, steps, width, height, id: crypto.randomUUID(), userId: input.userId, conversationId: input.conversationId, messageId: input.messageId, mimeType: result.mimeType, dataBase64: result.dataBase64, prompt: input.prompt, model: result.model, createdAt: (dependencies.now || Date.now)() }
     dependencies.onStatus?.('recording_credit')
     let quota: ImageQuota
     try { quota = await dependencies.complete(reservation.reservationId) }

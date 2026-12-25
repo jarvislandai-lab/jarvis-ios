@@ -2,7 +2,7 @@ import { registerPlugin, Capacitor } from '@capacitor/core'
 import type { CloudProviderId, DeviceCapabilities, GenerateInput, InferenceProvider, ProviderId, ProviderStatus } from './types'
 import { GEMINI_IMAGE_MODEL_ID, requireGeminiImageModel } from './image-model.ts'
 import { GeminiImageProviderError, mapNativeGeminiImageError } from './image-provider-errors.ts'
-import type { LocalImageMode } from './local-image-prompt.ts'
+import type { LocalImageMode, ImageOptions } from './local-image-prompt.ts'
 
 type NativeAI = {
   status(): Promise<{ available: boolean; detail: string; model: string; capabilities?: DeviceCapabilities }>
@@ -22,12 +22,12 @@ type NativeCloud = {
   generateImage(input: { provider: 'gemini'; conversationId: string; prompt: string; model: typeof GEMINI_IMAGE_MODEL_ID; images?: { mimeType: string; dataBase64: string }[] }): Promise<{ mimeType: string; dataBase64: string; text?: string; model: string }>
 }
 const NativeCloudPlugin = registerPlugin<NativeCloud>('CloudAI')
-type NativeLocalImageResult = { imageId: string; mimeType: 'image/png'; dataBase64: string; model: string; filePath: string; createdAt: string; width: number; height: number }
+type NativeLocalImageResult = { durationMs: number; seed: number; mode: LocalImageMode; negativePrompt: string; steps: number; imageId: string; mimeType: 'image/png'; dataBase64: string; model: string; filePath: string; createdAt: string; width: number; height: number }
 type NativeLocalImage = {
   status(): Promise<{ modelId: string; installed: boolean; availableStorageBytes: number; downloadBytes: number; minimumIOS: string; license: string; licenseURL: string; offlineInference: boolean; imageToImage: boolean }>
   installModel(input: { acceptModelLicense: boolean }): Promise<{ installed: boolean; modelId: string; downloadedBytes: number }>
   deleteModel(): Promise<{ installed: boolean }>
-  generate(input: { conversationId: string; prompt: string; mode: LocalImageMode }): Promise<NativeLocalImageResult>
+  generate(input: { conversationId: string; prompt: string; mode: LocalImageMode } & ImageOptions): Promise<NativeLocalImageResult>
   cancel(input: { conversationId: string }): Promise<{ cancelled: boolean }>
   addListener(event: 'localImageProgress', listener: (event: { conversationId?: string; percent: number; completedBytes?: number; totalBytes?: number; step?: number; steps?: number; stage: string }) => void): Promise<{ remove(): Promise<void> }>
 }
@@ -55,7 +55,7 @@ export async function deleteLocalImageModel() {
   return NativeLocalImagePlugin.deleteModel()
 }
 
-export async function generateLocalImage(input: { conversationId: string; prompt: string; mode?: LocalImageMode; signal?: AbortSignal; onProgress?: (percent: number) => void }) {
+export async function generateLocalImage(input: ImageOptions & { conversationId: string; prompt: string; mode?: LocalImageMode; signal?: AbortSignal; onProgress?: (percent: number) => void }) {
   if (!Capacitor.isNativePlatform()) throw new Error('Local image generation requires the native iPhone app.')
   const model = await NativeLocalImagePlugin.status()
   if (!model.installed) throw new Error('Install the local Stable Diffusion model in Settings before generating an image.')
@@ -65,7 +65,13 @@ export async function generateLocalImage(input: { conversationId: string; prompt
   })
   const abort = () => { void NativeLocalImagePlugin.cancel({ conversationId: input.conversationId }) }
   input.signal?.addEventListener('abort', abort, { once: true })
-  try { return await NativeLocalImagePlugin.generate({ conversationId: input.conversationId, prompt: input.prompt, mode: input.mode || 'fast' }) }
+  try {
+    if (input.signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError')
+    return await NativeLocalImagePlugin.generate({
+      conversationId: input.conversationId, prompt: input.prompt, mode: input.mode || 'balanced',
+      seed: input.seed, negativePrompt: input.negativePrompt,
+    })
+  }
   finally { input.signal?.removeEventListener('abort', abort); await listener.remove() }
 }
 

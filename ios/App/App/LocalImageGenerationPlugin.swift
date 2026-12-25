@@ -532,6 +532,10 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let operationToken = UUID()
+        guard !modelBusy() else {
+            call.reject("Wait for the current Core ML operation to finish before trying again.", "MODEL_BUSY")
+            return
+        }
         let cancelFlag = ImageCancellation()
         let startGate = OperationStartGate()
         prepareOperation(token, token: operationToken, cancellation: cancelFlag)
@@ -553,7 +557,18 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         Task { await startGate.open() }
     }
 
+    // Capacitor dispatches the plugin entry points serially. Keep the guard
+    // active through cancellation until the detached task unloads Core ML.
+    private func modelBusy() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return !operationTokens.isEmpty
+    }
+
     @objc public func deleteModel(_ call: CAPPluginCall) {
+        guard !modelBusy() else {
+            call.reject("Wait for the current Core ML operation to finish before trying again.", "MODEL_BUSY")
+            return
+        }
         do {
             if FileManager.default.fileExists(atPath: modelDirectory.path) {
                 try FileManager.default.removeItem(at: modelDirectory)
@@ -563,17 +578,32 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc public func generate(_ call: CAPPluginCall) {
+        guard !modelBusy() else {
+            call.reject("Wait for the current Core ML operation to finish before trying again.", "MODEL_BUSY")
+            return
+        }
         guard #available(iOS 16.2, *),
               let conversationId = call.getString("conversationId"), !conversationId.isEmpty,
               let prompt = call.getString("prompt")?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else {
             call.reject("A prompt and conversation ID are required. The Core ML engine requires iOS 16.2 or later.", "INVALID_REQUEST")
             return
         }
-        let mode = call.getString("mode") ?? "fast"
-        guard mode == "fast" || mode == "quality" else {
-            call.reject("Choose Fast or Quality generation mode.", "INVALID_GENERATION_MODE")
+        let mode = call.getString("mode") ?? "balanced"
+        guard ["fast", "balanced", "quality"].contains(mode) else {
+            call.reject("Choose Fast, Balanced or High Quality.", "INVALID_GENERATION_MODE")
             return
         }
+        let seed: UInt32
+        if let requested = call.getDouble("seed") {
+            guard let valid = UInt32(exactly: requested) else {
+                call.reject("Seed must be an unsigned 32-bit integer.", "INVALID_SEED")
+                return
+            }
+            seed = valid
+        } else {
+            seed = UInt32.random(in: .min ... .max)
+        }
+        let negative = call.getString("negativePrompt") ?? ""
         guard modelIsInstalled() else { call.reject("Install the Stable Diffusion 1.5 model before generating images.", "MODEL_NOT_INSTALLED"); return }
         let availableMemory = os_proc_available_memory()
         guard availableMemory > 2_750_000_000 else {
@@ -591,7 +621,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             await startGate.suspendUntilRegistered()
             guard let self else { return }
             do {
-                let result = try await self.runInference(prompt: prompt, conversationId: conversationId, mode: mode, cancellation: cancelFlag)
+                let result = try await self.runInference(prompt: prompt, conversationId: conversationId, mode: mode, seed: seed, negative: negative, cancellation: cancelFlag)
                 await MainActor.run { call.resolve(result) }
             } catch is CancellationError {
                 await MainActor.run { call.reject("Image generation was cancelled. No image was saved.", "CANCELLED") }
@@ -612,10 +642,11 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @available(iOS 16.2, *)
-    private func runInference(prompt: String, conversationId: String, mode: String, cancellation: ImageCancellation) async throws -> [String: Any] {
+    private func runInference(prompt: String, conversationId: String, mode: String, seed: UInt32, negative: String, cancellation: ImageCancellation) async throws -> [String: Any] {
         guard !cancellation.isCancelled else { throw CancellationError() }
         let availableMemory = os_proc_available_memory()
         guard availableMemory > 2_750_000_000 else { throw NSError(domain: "JarvisLocalImage", code: 1, userInfo: [NSLocalizedDescriptionKey: "Available memory is below the safe Core ML threshold."]) }
+        let startedAt = ProcessInfo.processInfo.systemUptime
         let config = MLModelConfiguration()
         config.computeUnits = .cpuAndNeuralEngine
         // SafetyChecker is a separate ~608 MB optional asset and is not part of this
@@ -625,9 +656,13 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         try pipeline.loadResources()
         var settings = StableDiffusionPipeline.Configuration(prompt: prompt)
         settings.imageCount = 1
-        let stepCount = mode == "quality" ? 28 : 12
+        guard !cancellation.isCancelled else { throw CancellationError() }
+        settings.schedulerType = .dpmSolverMultistepScheduler
+        settings.seed = seed
+        settings.negativePrompt = negative
+        let stepCount = mode == "fast" ? 12 : (mode == "quality" ? 30 : 20)
         settings.stepCount = stepCount
-        settings.guidanceScale = 7.5
+        settings.guidanceScale = mode == "fast" ? 6.5 : 7.5
         settings.disableSafety = true
         let images = try pipeline.generateImages(configuration: settings) { progress in
             if cancellation.isCancelled { return false }
@@ -641,15 +676,9 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         guard !cancellation.isCancelled else { throw CancellationError() }
         guard let image = images.first ?? nil else { throw NSError(domain: "JarvisLocalImage", code: 2, userInfo: [NSLocalizedDescriptionKey: "The model did not produce an image."]) }
-        let maximumOutputDimension: CGFloat = mode == "quality" ? 512 : 384
-        let outputScale = min(1, maximumOutputDimension / CGFloat(max(image.width, image.height)))
-        let outputSize = CGSize(width: max(1, CGFloat(image.width) * outputScale), height: max(1, CGFloat(image.height) * outputScale))
-        let outputFormat = UIGraphicsImageRendererFormat.default()
-        outputFormat.scale = 1
-        outputFormat.opaque = true
-        let renderer = UIGraphicsImageRenderer(size: outputSize, format: outputFormat)
-        let outputImage = renderer.image { _ in UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: outputSize)) }
-        guard let data = outputImage.pngData(), let outputCGImage = outputImage.cgImage else { throw NSError(domain: "JarvisLocalImage", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not encode the generated image."]) }
+        // The installed decoder fixes the output shape. Preserve its pixels.
+        guard let data = UIImage(cgImage: image).pngData() else { throw NSError(domain: "JarvisLocalImage", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not encode the generated image."]) }
+        guard !cancellation.isCancelled else { throw CancellationError() }
         let id = UUID().uuidString.lowercased()
         let directory = supportDirectory.appendingPathComponent("GeneratedImages", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -661,7 +690,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             throw NSError(domain: "JarvisLocalImage", code: 4, userInfo: [NSLocalizedDescriptionKey: "The saved image failed output verification."])
         }
         await MainActor.run { self.notifyListeners("localImageProgress", data: ["conversationId": conversationId, "percent": 100, "step": stepCount, "steps": stepCount, "stage": "saved"]) }
-        return ["imageId": id, "mimeType": "image/png", "dataBase64": data.base64EncodedString(), "model": modelID, "filePath": destination.path, "createdAt": ISO8601DateFormatter().string(from: Date()), "width": outputCGImage.width, "height": outputCGImage.height]
+        return ["imageId": id, "mimeType": "image/png", "dataBase64": data.base64EncodedString(), "model": modelID, "filePath": destination.path, "createdAt": ISO8601DateFormatter().string(from: Date()), "width": image.width, "height": image.height, "seed": Int(seed), "mode": mode, "negativePrompt": negative, "steps": stepCount, "durationMs": Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1000)]
     }
 
     private func modelIsInstalled() -> Bool {
