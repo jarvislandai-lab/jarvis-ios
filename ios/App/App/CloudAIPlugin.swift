@@ -250,9 +250,6 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         if imageInputs.count != images.count { call.reject("An image is invalid or exceeds the supported size."); return }
         let requestToken = UUID()
-        let diagnosticId = UUID().uuidString
-        let requestStartedAt = Date()
-        diagnosticLogger.notice("image_request_start id=\(diagnosticId, privacy: .public) model=\(requestedModel, privacy: .public) stage=image_generation")
         prepareRequest(conversationId, token: requestToken)
         let task = Task {
             do {
@@ -370,6 +367,9 @@ public class CloudAIPlugin: CAPPlugin, CAPBridgedPlugin {
             inputParts.append(["type": "image", "mime_type": mimeType, "data": data])
         }
         let requestToken = UUID()
+        let diagnosticId = UUID().uuidString
+        let requestStartedAt = Date()
+        diagnosticLogger.notice("image_request_start id=\(diagnosticId, privacy: .public) model=\(requestedModel, privacy: .public) stage=image_generation")
         prepareRequest(conversationId, token: requestToken)
         let task = Task {
             do {

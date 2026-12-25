@@ -54,6 +54,19 @@ test('native API errors are mapped without exposing the provider key', () => {
   assert.doesNotMatch(swift, /print\(.*key|NSLog\(.*key/i)
 })
 
+test('Gemini image diagnostics share one request id, model, and start timestamp in image scope', () => {
+  const textGeneration = swift.slice(swift.indexOf('@objc func generate(_ call:'), swift.indexOf('@objc func cancel(_ call:'))
+  const imageGeneration = swift.slice(swift.indexOf('@objc func generateImage(_ call:'), swift.indexOf('private static func geminiImageFailure'))
+  assert.doesNotMatch(textGeneration, /requestedModel|requestStartedAt|diagnosticId|image_request_start/)
+  assert.equal((imageGeneration.match(/let diagnosticId = UUID\(\)\.uuidString/g) || []).length, 1)
+  assert.equal((imageGeneration.match(/let requestStartedAt = Date\(\)/g) || []).length, 1)
+  assert.match(imageGeneration, /image_request_start id=\\\(diagnosticId, privacy: \.public\) model=\\\(requestedModel, privacy: \.public\)/)
+  assert.match(imageGeneration, /image_request_end id=\\\(diagnosticId, privacy: \.public\) model=\\\(requestedModel, privacy: \.public\)[^\n]*result=success/)
+  assert.match(imageGeneration, /image_request_end id=\\\(diagnosticId, privacy: \.public\) model=\\\(requestedModel, privacy: \.public\)[^\n]*result=cancelled/)
+  assert.match(imageGeneration, /image_request_end id=\\\(diagnosticId, privacy: \.public\) model=\\\(requestedModel, privacy: \.public\)[^\n]*result=failure/)
+  assert.equal((imageGeneration.match(/timeIntervalSince\(requestStartedAt\)/g) || []).length, 3)
+})
+
 test('chat keeps generated images in the current conversation and attaches prior images to edit follow-ups', () => {
   assert.match(app, /referenceFollowup = imageIntent === 'edit'/)
   assert.match(app, /sourceGenerated\.slice\(-1\)\.map\(\(\{ mimeType, dataBase64 \}\)/)
