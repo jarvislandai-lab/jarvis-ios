@@ -1,4 +1,4 @@
-export type DotId = 'code' | 'research' | 'business' | 'security' | 'computer' | 'personal'
+export type DotId = 'jarvis' | 'code' | 'research' | 'business' | 'security' | 'computer' | 'personal'
 export type ProviderId = 'foundation' | 'llama' | 'ollama' | 'openai' | 'gemini' | 'claude' | 'deepseek' | 'grok'
 export type CloudProviderId = Extract<ProviderId, 'openai' | 'gemini' | 'claude' | 'deepseek' | 'grok'>
 export type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string; createdAt: number; dot?: DotId }
@@ -34,6 +34,7 @@ export interface InferenceProvider {
 }
 
 export const DOTS: { id: DotId; name: string; role: string; color: string; icon: string; system: string }[] = [
+  { id: 'jarvis', name: 'JARVIS Dot', role: 'Central AI coordinator', color: '#7cc9ff', icon: '✦', system: 'You are JARVIS, the central assistant and coordinator. Help directly and accurately, use only connected capabilities, and never claim an action was completed unless its tool confirms success.' },
   { id: 'code', name: 'Code Dot', role: 'Software engineering', color: '#71d9ff', icon: '⌘', system: 'You are Code Dot, a careful software engineering assistant. Explain assumptions and give practical, correct code help.' },
   { id: 'research', name: 'Research Dot', role: 'Analysis and synthesis', color: '#b89bff', icon: '◎', system: 'You are Research Dot. Separate known facts from uncertainty. You have no web access unless the user explicitly enables an online provider.' },
   { id: 'business', name: 'Business Dot', role: 'Planning and analysis', color: '#ffbf72', icon: '◈', system: 'You are Business Dot. Make calculations transparent and label estimates clearly.' },

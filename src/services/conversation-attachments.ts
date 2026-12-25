@@ -1,6 +1,7 @@
 export type StoredConversationImage = { name: string; mimeType: string; dataBase64: string; recognizedText?: string }
 export type StoredConversationDocument = { name: string; mimeType: string; bytes: number; text: string; truncated?: boolean }
-export type ConversationAttachmentSet = { conversationId: string; images: StoredConversationImage[]; documents: StoredConversationDocument[]; savedAt: number }
+export type StoredConversationVideo = { id: string; name: string; mimeType: string; bytes: number; duration?: number; path?: string; dataBase64?: string; thumbnail?: string }
+export type ConversationAttachmentSet = { conversationId: string; images: StoredConversationImage[]; documents: StoredConversationDocument[]; videos?: StoredConversationVideo[]; savedAt: number }
 
 export const ATTACHMENT_IMAGE_LIMIT = 4
 export const ATTACHMENT_DOCUMENT_LIMIT = 4
@@ -13,7 +14,7 @@ const STORE_NAME = 'conversation-attachments'
 const base64Bytes = (value: string) => Math.max(0, Math.floor(value.length * 3 / 4) - (value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0))
 const textBytes = (value: string) => new TextEncoder().encode(value).byteLength
 export function attachmentSetBytes(record: ConversationAttachmentSet) {
-  return record.images.reduce((sum, image) => sum + textBytes(image.dataBase64), 0) + record.documents.reduce((sum, file) => sum + textBytes(file.text), 0)
+  return record.images.reduce((sum, image) => sum + textBytes(image.dataBase64), 0) + record.documents.reduce((sum, file) => sum + textBytes(file.text), 0) + (record.videos || []).reduce((sum, video) => sum + (video.dataBase64 ? textBytes(video.dataBase64) : video.bytes), 0)
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -42,10 +43,22 @@ export async function loadConversationAttachments(conversationId: string): Promi
   } finally { db.close() }
 }
 
+export async function loadAllConversationAttachments(): Promise<ConversationAttachmentSet[]> {
+  const db = await openDatabase()
+  try { return await requestResult(db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll()) as ConversationAttachmentSet[] }
+  finally { db.close() }
+}
+
 export async function saveConversationAttachments(record: ConversationAttachmentSet) {
   if (!record.conversationId) throw new Error('An attachment needs a conversation ID.')
   if (record.images.length > ATTACHMENT_IMAGE_LIMIT) throw new Error(`Keep at most ${ATTACHMENT_IMAGE_LIMIT} images in one conversation.`)
   if (record.documents.length > ATTACHMENT_DOCUMENT_LIMIT) throw new Error(`Keep at most ${ATTACHMENT_DOCUMENT_LIMIT} documents in one conversation.`)
+  if ((record.videos || []).length > ATTACHMENT_DOCUMENT_LIMIT) throw new Error(`Keep at most ${ATTACHMENT_DOCUMENT_LIMIT} videos in one conversation.`)
+  for (const video of record.videos || []) {
+    if (!['video/mp4', 'video/quicktime'].includes(video.mimeType)) throw new Error(`Unsupported saved video type: ${video.mimeType}.`)
+    if (video.bytes <= 0 || video.bytes > 40 * 1024 * 1024) throw new Error(`${video.name} must be smaller than 40 MB so it fits the existing conversation storage limit.`)
+    if (!video.path && !video.dataBase64) throw new Error(`${video.name} has no persistent video data.`)
+  }
   for (const image of record.images) {
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType)) throw new Error(`Unsupported saved image type: ${image.mimeType}.`)
     if (base64Bytes(image.dataBase64) > ATTACHMENT_IMAGE_BYTES_LIMIT) throw new Error(`${image.name} exceeds the 8 MB local image limit.`)

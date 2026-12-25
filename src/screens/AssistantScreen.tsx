@@ -6,7 +6,7 @@ import { cancelReminder, scheduleReminder } from '../services/reminders'
 import type { KnowledgeDocument } from '../services/assistant-data'
 
 type Page = 'hub' | 'briefing' | 'tasks' | 'notes' | 'automation' | 'knowledge' | 'memory'
-type Props = { memories: MemoryItem[]; setMemories: (v: MemoryItem[]) => void; tasks: AssistantTask[]; setTasks: (v: AssistantTask[]) => void; notes: AssistantNote[]; setNotes: (v: AssistantNote[]) => void; workflows: Workflow[]; setWorkflows: (v: Workflow[]) => void; documents: KnowledgeDocument[]; setDocuments: (v: KnowledgeDocument[]) => void; ask: (prompt: string) => void; speak: (text: string) => void; onPhoneActions: () => void; startPage?: Page }
+type Props = { memories: MemoryItem[]; setMemories: (v: MemoryItem[]) => void; tasks: AssistantTask[]; setTasks: React.Dispatch<React.SetStateAction<AssistantTask[]>>; notes: AssistantNote[]; setNotes: (v: AssistantNote[]) => void; workflows: Workflow[]; setWorkflows: (v: Workflow[]) => void; documents: KnowledgeDocument[]; setDocuments: (v: KnowledgeDocument[]) => void; ask: (prompt: string) => void; speak: (text: string) => void; onPhoneActions: () => void; startPage?: Page }
 const titles: Record<Page, string> = { hub: 'Personal Assistant', briefing: 'Daily Briefing', tasks: 'Tasks', notes: 'Notes', automation: 'Automation Center', knowledge: 'Knowledge Center', memory: 'JARVIS Memory' }
 
 export function AssistantScreen(props: Props) {
@@ -33,21 +33,38 @@ export function AssistantScreen(props: Props) {
     if (!taskTitle) return
     const id = newId()
     const taskDue = reminder?.dueAt || (dueAt ? new Date(dueAt).toISOString() : '')
-    props.setTasks([{ id, title: taskTitle, detail: body.trim(), category: category.trim() || 'Personal', priority, dueAt: taskDue, completed: false, createdAt: Date.now(), subtasks: subtasksDraft.split(/\n|,/).map(item => item.trim()).filter(Boolean).map(text => ({ id: newId(), text, done: false })) }, ...props.tasks])
+    props.setTasks([{ id, title: taskTitle, detail: body.trim(), category: category.trim() || 'Personal', priority, dueAt: taskDue, completed: false, createdAt: Date.now(), notificationStatus: taskDue ? 'pending' : 'none', subtasks: subtasksDraft.split(/\n|,/).map(item => item.trim()).filter(Boolean).map(text => ({ id: newId(), text, done: false })) }, ...props.tasks])
     setTitle(''); setBody(''); setDueAt(''); setSubtasksDraft('')
     if (taskDue) {
-      try { const result = await scheduleReminder(id, taskTitle, taskDue); setNotice(result === 'scheduled' ? 'Task saved. iOS will notify you at the scheduled time.' : result === 'not-native' ? 'Task saved locally. Notifications are available in the installed iOS app.' : 'Task saved. Choose a future due time to schedule a notification.') }
-      catch (cause) { setNotice(`Task saved, but its notification was not scheduled: ${String(cause).replace(/^Error: /, '')}`) }
+      try { const result = await scheduleReminder(id, taskTitle, taskDue); props.setTasks(current => current.map(item => item.id === id ? { ...item, notificationStatus: result === 'scheduled' ? 'scheduled' : 'none' } : item)); setNotice(result === 'scheduled' ? 'Task saved. iOS will notify you at the scheduled time.' : result === 'not-native' ? 'Task saved locally. Notifications are available in the installed iOS app.' : 'Task saved. Choose a future due time to schedule a notification.') }
+      catch (cause) { props.setTasks(current => current.map(item => item.id === id ? { ...item, notificationStatus: 'failed' } : item)); setNotice(`Task saved, but its notification was not scheduled: ${String(cause).replace(/^Error: /, '')}`) }
     } else setNotice('Task saved on this iPhone.')
   }
   const addNote = () => { if (!title.trim() || !body.trim()) return; props.setNotes([{ id: newId(), title: title.trim(), body: body.trim(), category: 'Personal', createdAt: Date.now(), updatedAt: Date.now() }, ...props.notes]); setTitle(''); setBody(''); setNotice('Note saved on this iPhone.') }
-  const editTask = (task: AssistantTask) => {
+  const editTask = async (task: AssistantTask) => {
     const nextTitle = window.prompt('Edit task title', task.title)
     if (nextTitle === null || !nextTitle.trim()) return
     const nextDetail = window.prompt('Edit task details', task.detail)
     if (nextDetail === null) return
-    props.setTasks(props.tasks.map(item => item.id === task.id ? { ...item, title: nextTitle.trim(), detail: nextDetail } : item))
-    if (task.dueAt && !task.completed) void scheduleReminder(task.id, nextTitle.trim(), task.dueAt).catch(cause => setNotice(`Task saved, but its notification was not updated: ${String(cause).replace(/^Error: /, '')}`))
+    const due = task.dueAt ? new Date(task.dueAt) : undefined
+    const localDue = due ? `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}T${String(due.getHours()).padStart(2, '0')}:${String(due.getMinutes()).padStart(2, '0')}` : ''
+    const nextDueText = window.prompt('Reschedule (local time, YYYY-MM-DDTHH:mm) or leave blank to remove the due time', localDue)
+    if (nextDueText === null) return
+    let nextDueAt = ''
+    if (nextDueText.trim()) {
+      const parsed = new Date(nextDueText)
+      if (!Number.isFinite(parsed.getTime())) { setNotice('Enter a valid local date and time.'); return }
+      if (parsed.getTime() <= Date.now()) { setNotice('Choose a future date and time for a reminder.'); return }
+      nextDueAt = parsed.toISOString()
+    }
+    try {
+      if (nextDueAt && !task.completed) {
+        const result = await scheduleReminder(task.id, nextTitle.trim(), nextDueAt)
+        if (result === 'no-time') throw new Error('Choose a future date and time.')
+      } else if (!nextDueAt && task.dueAt) await cancelReminder(task.id)
+      props.setTasks(props.tasks.map(item => item.id === task.id ? { ...item, title: nextTitle.trim(), detail: nextDetail, dueAt: nextDueAt } : item))
+      setNotice(nextDueAt ? 'Task updated. Its local date/time is saved; iOS notification status follows the scheduler result.' : 'Task updated and its pending notification was cancelled.')
+    } catch (cause) { setNotice(`Task was not changed because its reminder could not be updated: ${String(cause).replace(/^Error: /, '')}`) }
   }
   const removeTask = async (task: AssistantTask) => {
     try { await cancelReminder(task.id); props.setTasks(props.tasks.filter(item => item.id !== task.id)); setNotice('Task and any pending iOS notification were removed.') }
@@ -57,6 +74,9 @@ export function AssistantScreen(props: Props) {
     const completed = !task.completed
     if (completed && task.dueAt) {
       try { await cancelReminder(task.id) } catch (cause) { setNotice(`Task status could not be changed because its notification could not be cancelled: ${String(cause).replace(/^Error: /, '')}`); return }
+    }
+    if (!completed && task.dueAt && new Date(task.dueAt).getTime() > Date.now()) {
+      try { await scheduleReminder(task.id, task.title, task.dueAt) } catch (cause) { setNotice(`Task reopened, but its notification was not rescheduled: ${String(cause).replace(/^Error: /, '')}`) }
     }
     props.setTasks(props.tasks.map(item => item.id === task.id ? { ...item, completed } : item))
   }
@@ -113,4 +133,4 @@ function Module({ icon, title, detail, onClick }: { icon: React.ReactNode; title
 function SectionTitle({ children }: { children: React.ReactNode }) { return <div className="assistant-section-title">{children}</div> }
 function Empty({ children }: { children: React.ReactNode }) { return <p className="assistant-empty">{children}</p> }
 function Notice({ children }: { children: React.ReactNode }) { return <div className="assistant-notice">{children}</div> }
-function TaskRow({ task, toggle, remove, update, edit }: { task: AssistantTask; toggle: () => void; remove?: () => void; update?: (task: AssistantTask) => void; edit?: () => void }) { return <article className={`assistant-task ${task.completed ? 'done' : ''}`}><button className="assistant-task-check" onClick={toggle} aria-label={task.completed ? 'Reopen task' : 'Complete task'}>{task.completed && <Check size={13}/>}</button><div><strong>{task.title}</strong>{task.detail && <small>{task.detail}</small>}<span className="assistant-task-meta">{task.category} · {task.priority}{task.dueAt && ` · ${new Date(task.dueAt).toLocaleString()}`}</span>{task.subtasks.length > 0 && <div className="assistant-subtasks">{task.subtasks.map(subtask => <button key={subtask.id} className={subtask.done ? 'complete' : ''} onClick={() => update?.({ ...task, subtasks: task.subtasks.map(item => item.id === subtask.id ? { ...item, done: !item.done } : item) })}><i>{subtask.done ? '✓' : ''}</i>{subtask.text}</button>)}</div>}</div><div className="assistant-task-actions">{edit && <button onClick={edit}>Edit</button>}{remove && <button className="assistant-delete" onClick={remove} aria-label={`Delete ${task.title}`}><Trash2 size={14}/></button>}</div></article> }
+function TaskRow({ task, toggle, remove, update, edit }: { task: AssistantTask; toggle: () => void; remove?: () => void; update?: (task: AssistantTask) => void; edit?: () => void }) { return <article className={`assistant-task ${task.completed ? 'done' : ''}`}><button className="assistant-task-check" onClick={toggle} aria-label={task.completed ? 'Reopen task' : 'Complete task'}>{task.completed && <Check size={13}/>}</button><div><strong>{task.title}</strong>{task.detail && <small>{task.detail}</small>}<span className="assistant-task-meta">{task.category} · {task.priority}{task.dueAt && ` · ${new Date(task.dueAt).toLocaleString()}`}</span>{task.notificationStatus === 'scheduled' && !task.completed && <small className="assistant-notification-state">iOS notification scheduled</small>}{task.notificationStatus === 'failed' && !task.completed && <small className="assistant-notification-error">Notification was not scheduled</small>}{task.subtasks.length > 0 && <div className="assistant-subtasks">{task.subtasks.map(subtask => <button key={subtask.id} className={subtask.done ? 'complete' : ''} onClick={() => update?.({ ...task, subtasks: task.subtasks.map(item => item.id === subtask.id ? { ...item, done: !item.done } : item) })}><i>{subtask.done ? '✓' : ''}</i>{subtask.text}</button>)}</div>}</div><div className="assistant-task-actions">{edit && <button onClick={edit}>Edit</button>}{remove && <button className="assistant-delete" onClick={remove} aria-label={`Delete ${task.title}`}><Trash2 size={14}/></button>}</div></article> }

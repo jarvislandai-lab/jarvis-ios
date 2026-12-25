@@ -1,6 +1,6 @@
 export type MemoryKind = 'preference' | 'fact' | 'instruction'
 export type MemoryItem = { id: string; kind: MemoryKind; text: string; createdAt: number; updatedAt: number }
-export type AssistantTask = { id: string; title: string; detail: string; category: string; priority: 'low' | 'normal' | 'high' | 'critical'; dueAt: string; completed: boolean; createdAt: number; subtasks: { id: string; text: string; done: boolean }[] }
+export type AssistantTask = { id: string; title: string; detail: string; category: string; priority: 'low' | 'normal' | 'high' | 'critical'; dueAt: string; completed: boolean; createdAt: number; notificationStatus?: 'pending' | 'scheduled' | 'failed' | 'none'; subtasks: { id: string; text: string; done: boolean }[] }
 export type AssistantNote = { id: string; title: string; body: string; category: string; createdAt: number; updatedAt: number }
 export type WorkflowAction = 'list-open-tasks' | 'search-notes'
 export type Workflow = { id: string; name: string; description: string; trigger: 'manual' | 'daily' | 'weekly' | 'monthly' | 'once'; triggerAt: string; action: WorkflowAction; enabled: boolean; requiresApproval: boolean; createdAt: number; lastRunAt?: number; lastResult?: string }
@@ -37,13 +37,37 @@ export function relevantMemories(memories: MemoryItem[], query: string, limit = 
 }
 
 export function parseReminder(text: string, now = new Date()): { title: string; dueAt: string } | undefined {
-  const match = text.trim().match(/^remind me (?:(today|tomorrow|on \d{4}-\d{2}-\d{2})(?: at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?|\s+at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?|at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+(today|tomorrow|on \d{4}-\d{2}-\d{2})) to (.+)$/i)
+  const source = text.trim().replace(/[.!?]+$/u, '')
+  const trailingTime = source.match(/^remind me to (.+?)\s+(?:(today|tomorrow|on \d{4}-\d{2}-\d{2})\s+)?at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i)
+  if (trailingTime) {
+    const day = (trailingTime[2] || 'today').toLowerCase()
+    const date = new Date(now)
+    if (day === 'tomorrow') date.setDate(date.getDate() + 1)
+    else if (day.startsWith('on ')) { const parsed = new Date(`${day.slice(3)}T00:00:00`); if (Number.isNaN(parsed.getTime())) return undefined; date.setFullYear(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()) }
+    let hour = Number(trailingTime[3]), minute = Number(trailingTime[4] || 0)
+    if (trailingTime[5]?.toLowerCase() === 'pm' && hour < 12) hour += 12
+    if (trailingTime[5]?.toLowerCase() === 'am' && hour === 12) hour = 0
+    if (hour > 23 || minute > 59) return undefined
+    date.setHours(hour, minute, 0, 0)
+    if (date.getTime() <= now.getTime()) return undefined
+    return { title: trailingTime[1].trim(), dueAt: date.toISOString() }
+  }
+  const relative = source.match(/^remind me in (\d{1,4})\s+(minutes?|mins?|hours?|hrs?|days?) to (.+)$/i)
+  if (relative) {
+    const amount = Number(relative[1])
+    const unit = relative[2].toLowerCase()
+    if (!amount || amount > 1000) return undefined
+    const factor = unit.startsWith('d') ? 86400000 : unit.startsWith('h') ? 3600000 : 60000
+    return { title: relative[3].trim(), dueAt: new Date(now.getTime() + amount * factor).toISOString() }
+  }
+  const match = source.match(/^remind me (?:(today|tomorrow|on \d{4}-\d{2}-\d{2})(?: at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?|\s+at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?|at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+(today|tomorrow|on \d{4}-\d{2}-\d{2})) to (.+)$/i)
   if (!match) return undefined
   const day = (match[1] || match[11]).toLowerCase()
   const date = new Date(now)
   if (day === 'tomorrow') date.setDate(date.getDate() + 1)
   else if (day.startsWith('on ')) { const parsed = new Date(`${day.slice(3)}T00:00:00`); if (Number.isNaN(parsed.getTime())) return undefined; date.setFullYear(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()) }
   const hourText = match[2] || match[5] || match[8]
+  if (!hourText) return undefined
   const minuteText = match[3] || match[6] || match[9]
   const meridiem = match[4] || match[7] || match[10]
   let hour = Number(hourText || 9), minute = Number(minuteText || 0)

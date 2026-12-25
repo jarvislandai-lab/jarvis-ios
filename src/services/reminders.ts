@@ -13,7 +13,8 @@ export async function scheduleReminder(id: string, title: string, dueAt: string)
   if (!Number.isFinite(timestamp) || timestamp <= Date.now()) return 'no-time'
   const permission = await NativeReminders.requestPermission()
   if (!permission.granted) throw new Error('Notifications are disabled. Enable them in iPhone Settings to receive reminders.')
-  await NativeReminders.schedule({ id, title, dueAt: timestamp })
+  const scheduled = await NativeReminders.schedule({ id, title, dueAt: timestamp })
+  if (!scheduled.scheduled) throw new Error('iOS did not confirm that this reminder was scheduled.')
   return 'scheduled'
 }
 
