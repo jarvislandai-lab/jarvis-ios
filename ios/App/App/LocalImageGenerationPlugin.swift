@@ -211,6 +211,11 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("A prompt and conversation ID are required. The Core ML engine requires iOS 16.2 or later.", "INVALID_REQUEST")
             return
         }
+        let mode = call.getString("mode") ?? "fast"
+        guard mode == "fast" || mode == "quality" else {
+            call.reject("Choose Fast or Quality generation mode.", "INVALID_GENERATION_MODE")
+            return
+        }
         guard modelIsInstalled() else { call.reject("Install the Stable Diffusion 1.5 model before generating images.", "MODEL_NOT_INSTALLED"); return }
         let availableMemory = os_proc_available_memory()
         guard availableMemory > 2_750_000_000 else {
@@ -260,7 +265,8 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         try pipeline.loadResources()
         var settings = StableDiffusionPipeline.Configuration(prompt: prompt)
         settings.imageCount = 1
-        settings.stepCount = 20
+        let stepCount = mode == "quality" ? 28 : 12
+        settings.stepCount = stepCount
         settings.guidanceScale = 7.5
         settings.disableSafety = true
         let images = try pipeline.generateImages(configuration: settings) { progress in
@@ -275,7 +281,15 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         guard !cancellation.isCancelled else { throw CancellationError() }
         guard let image = images.first ?? nil else { throw NSError(domain: "JarvisLocalImage", code: 2, userInfo: [NSLocalizedDescriptionKey: "The model did not produce an image."]) }
-        guard let data = UIImage(cgImage: image).pngData() else { throw NSError(domain: "JarvisLocalImage", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not encode the generated image."]) }
+        let maximumOutputDimension: CGFloat = mode == "quality" ? 512 : 384
+        let outputScale = min(1, maximumOutputDimension / CGFloat(max(image.width, image.height)))
+        let outputSize = CGSize(width: max(1, CGFloat(image.width) * outputScale), height: max(1, CGFloat(image.height) * outputScale))
+        let outputFormat = UIGraphicsImageRendererFormat.default()
+        outputFormat.scale = 1
+        outputFormat.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: outputSize, format: outputFormat)
+        let outputImage = renderer.image { _ in UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: outputSize)) }
+        guard let data = outputImage.pngData(), let outputCGImage = outputImage.cgImage else { throw NSError(domain: "JarvisLocalImage", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not encode the generated image."]) }
         let id = UUID().uuidString.lowercased()
         let directory = supportDirectory.appendingPathComponent("GeneratedImages", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -286,8 +300,8 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             try? FileManager.default.removeItem(at: destination)
             throw NSError(domain: "JarvisLocalImage", code: 4, userInfo: [NSLocalizedDescriptionKey: "The saved image failed output verification."])
         }
-        await MainActor.run { self.notifyListeners("localImageProgress", data: ["conversationId": conversationId, "percent": 100, "step": 20, "steps": 20, "stage": "saved"]) }
-        return ["imageId": id, "mimeType": "image/png", "dataBase64": data.base64EncodedString(), "model": modelID, "filePath": destination.path, "createdAt": ISO8601DateFormatter().string(from: Date()), "width": image.width, "height": image.height]
+        await MainActor.run { self.notifyListeners("localImageProgress", data: ["conversationId": conversationId, "percent": 100, "step": stepCount, "steps": stepCount, "stage": "saved"]) }
+        return ["imageId": id, "mimeType": "image/png", "dataBase64": data.base64EncodedString(), "model": modelID, "filePath": destination.path, "createdAt": ISO8601DateFormatter().string(from: Date()), "width": outputCGImage.width, "height": outputCGImage.height]
     }
 
     private func modelIsInstalled() -> Bool {

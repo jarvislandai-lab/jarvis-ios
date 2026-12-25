@@ -157,8 +157,25 @@ test('chat composer exposes image studio with local default and explicit Gemini 
   assert.match(home, /value="local">Local On-Device/)
   assert.match(home, /value="gemini">Gemini/)
   assert.match(home, /Generate Image/)
-  assert.match(app, /onGenerateImage=\{\(prompt, provider\) => \{ void send\(prompt, false, false, undefined, conversation, \[\], \[\], provider\) \}\}/)
+  assert.match(home, /Cancel image generation/)
+  assert.match(app, /onGenerateImage=\{\(prompt, provider, mode\) => \{ void send\(prompt, false, false, undefined, conversation, \[\], \[\], provider, mode\) \}\}/)
   assert.match(app, /requestedImageProvider \? requestedImageProvider === 'gemini'/)
+})
+
+test('Fast and Quality modes reach native step and output-size configuration', async () => {
+  const [home, app, provider, native] = await Promise.all([
+    readFile(new URL('../src/screens/HomeScreen.tsx', import.meta.url), 'utf8'),
+    readFile(appPath, 'utf8'),
+    readFile(providerPath, 'utf8'),
+    readFile(nativePath, 'utf8')
+  ])
+  assert.match(home, /Fast.*12 steps.*384 px output/)
+  assert.match(home, /Quality.*28 steps.*512 px output/)
+  assert.match(app, /requestedImageMode: LocalImageMode = 'fast'/)
+  assert.match(app, /mode: requestedImageMode/)
+  assert.match(provider, /mode: LocalImageMode/)
+  assert.match(native, /let stepCount = mode == "quality" \? 28 : 12/)
+  assert.match(native, /maximumOutputDimension: CGFloat = mode == "quality" \? 512 : 384/)
 })
 
 test('Capacitor bridge registers the exact plugin name and methods used by TypeScript', async () => {

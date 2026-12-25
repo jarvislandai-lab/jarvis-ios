@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises'
 import 'fake-indexeddb/auto'
 import { ImageQuotaCommitError, ImageQuotaExceededError, ImagePersistenceError, generateImageForConversation } from '../src/services/image-generation.ts'
 import { parseImageIntent } from '../src/services/image-intents.ts'
+import { professionalizeLocalImagePrompt } from '../src/services/local-image-prompt.ts'
+import { routeConversationIntent } from '../src/services/intent-router.ts'
 import { deleteGeneratedImages, loadGeneratedImages, saveGeneratedImage } from '../src/services/generated-images.ts'
 import { GEMINI_IMAGE_MODEL_ID } from '../src/services/image-model.ts'
 
@@ -13,10 +15,34 @@ const success = { mimeType: 'image/png', dataBase64: Buffer.from('real test imag
 
 test('image requests are distinguished from explanations and edits retain source intent', () => {
   assert.equal(parseImageIntent('How does image generation work?', false), null)
+  assert.equal(parseImageIntent('Tonight', false), 'generate')
+  assert.equal(parseImageIntent('A beautiful city at night', false), 'generate')
+  assert.equal(parseImageIntent('Create a futuristic robot', false), 'generate')
+  assert.equal(parseImageIntent('Cyberpunk', false), 'generate')
+  assert.equal(parseImageIntent('How are you?', false), null)
+  assert.equal(parseImageIntent('Thanks', false), null)
   assert.equal(parseImageIntent('Generate a futuristic image of JARVIS', false), 'generate')
   assert.equal(parseImageIntent('Create a professional advertisement for my product', false), 'generate')
   assert.equal(parseImageIntent('Change the car to red', true), 'edit')
-  assert.equal(parseImageIntent('Make it blue', false), 'edit')
+  assert.equal(parseImageIntent('Make it blue', true), 'edit')
+  assert.equal(parseImageIntent('Make it cinematic', true), 'edit')
+  assert.equal(parseImageIntent('Change the lighting', true), 'edit')
+  assert.equal(parseImageIntent('Make it cinematic', false), null)
+  assert.equal(parseImageIntent('Add mountains', false), null)
+  assert.equal(routeConversationIntent('Tonight').kind, 'IMAGE_GENERATION')
+  assert.equal(routeConversationIntent('A beautiful city at night').kind, 'IMAGE_GENERATION')
+  assert.equal(routeConversationIntent('Explain why cities use street lights').kind, 'CHAT')
+  assert.equal(routeConversationIntent('Make it cinematic', { hasImageContext: true }).kind, 'IMAGE_EDIT')
+})
+
+test('short local prompts gain professional detail without replacing the requested subject', () => {
+  const result = professionalizeLocalImagePrompt('A beautiful city at night')
+  assert.match(result, /^A beautiful city at night\./)
+  assert.match(result, /professional composition/i)
+  assert.match(result, /camera framing/i)
+  assert.match(result, /subject-appropriate lighting/i)
+  assert.match(result, /Preserve the requested subject and scene/)
+  assert.equal(professionalizeLocalImagePrompt('  '), '')
 })
 
 test('Gemini image model is explicit and unsupported models are rejected rather than substituted', async () => {

@@ -6,6 +6,7 @@ import { MessageContent } from './MessageContent'
 import { GeneratedImageCard } from './GeneratedImageCard'
 import { DotArtwork } from './DotArtwork'
 import type { GeneratedImage } from '../services/generated-images'
+import type { LocalImageMode } from '../services/local-image-prompt'
 
 type Props = {
   name: string
@@ -18,7 +19,8 @@ type Props = {
   imageQuotaText?: string
   generatedImages?: GeneratedImage[]
   onRegenerateImage?: (image: GeneratedImage) => void
-  onGenerateImage?: (prompt: string, provider: 'local' | 'gemini') => void
+  onGenerateImage?: (prompt: string, provider: 'local' | 'gemini', mode: LocalImageMode) => void
+  onCancelImage?: () => void
   onAsk: (text: string, dot: DotId | 'chat') => void
   onVoice: (dot: DotId | 'chat') => void
   onHistory?: () => void
@@ -37,7 +39,7 @@ type Props = {
   onRemoveVideo?: (index: number) => void
 }
 
-export function HomeScreen({ name, busy, phase = 'idle', historyCount = 0, initialAgent = 'chat', messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onGenerateImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo }: Props) {
+export function HomeScreen({ name, busy, phase = 'idle', historyCount = 0, initialAgent = 'chat', messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onGenerateImage, onCancelImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo }: Props) {
   const [text, setText] = useState('')
   const [dot, setDot] = useState<DotId | 'chat'>(initialAgent)
   const [agentsOpen, setAgentsOpen] = useState(false)
@@ -46,9 +48,11 @@ export function HomeScreen({ name, busy, phase = 'idle', historyCount = 0, initi
   const [imagePanelOpen, setImagePanelOpen] = useState(false)
   const [imagePrompt, setImagePrompt] = useState('')
   const [imageProvider, setImageProvider] = useState<'local' | 'gemini'>('local')
+  const [imageMode, setImageMode] = useState<'fast' | 'quality'>('fast')
   useEffect(() => setDot(initialAgent), [initialAgent])
   const size = Math.min(210, Math.max(132, Math.min(window.innerWidth * .52, window.innerHeight * .29)))
   const selected = DOTS.find(item => item.id === dot)
+  const imageGenerationActive = busy && /generating locally|generating an image with gemini|preparing core ml inference/i.test(activity)
   return <section className={`home command-home phase-${phase}`}>
     <div className="home-particle-field" aria-hidden="true" />
     <header className="home-command-head">
@@ -82,13 +86,14 @@ export function HomeScreen({ name, busy, phase = 'idle', historyCount = 0, initi
           {text.trim() || imagePreviews.length || filePreviews.length || videoPreviews.length ? <button type="submit" className="home-send" aria-label="Send" disabled={busy}><ArrowUp size={20}/></button> : <button type="button" className="home-send home-voice" aria-label="Talk to JARVIS" disabled={busy} onClick={() => onVoice(dot)}><AudioLines size={20}/></button>}
         </div>
       </form>
-      {imagePanelOpen && <form className="image-generation-panel" onSubmit={event => { event.preventDefault(); if (imagePrompt.trim() && !busy) { onGenerateImage?.(imagePrompt.trim(), imageProvider); setShowConversation(true) } }}>
+      {imagePanelOpen && <form className="image-generation-panel" onSubmit={event => { event.preventDefault(); if (imagePrompt.trim() && !busy) { onGenerateImage?.(imagePrompt.trim(), imageProvider, imageMode); setShowConversation(true) } }}>
         <div className="image-generation-panel-head"><div><span>JARVIS IMAGE STUDIO</span><strong>Create an image</strong></div><button type="button" aria-label="Close image generation" onClick={() => setImagePanelOpen(false)}><X size={17}/></button></div>
         <label className="image-provider-select"><span>Provider</span><select value={imageProvider} onChange={event => setImageProvider(event.target.value as 'local' | 'gemini')}><option value="local">Local On-Device · Private</option><option value="gemini">Gemini · Cloud</option></select></label>
         {imageProvider === 'gemini' && <p className="image-provider-disclosure">Your prompt is sent to Google Gemini. Cloud access and charges may apply.</p>}
+        {imageProvider === 'local' && <label className="image-provider-select"><span>Generation mode</span><select value={imageMode} onChange={event => setImageMode(event.target.value as 'fast' | 'quality')}><option value="fast">Fast · 12 steps · 384 px output</option><option value="quality">Quality · 28 steps · 512 px output</option></select></label>}
         <label className="image-generation-prompt"><span>Describe your image</span><textarea value={imagePrompt} onChange={event => setImagePrompt(event.target.value)} placeholder="A cinematic view of…" rows={3}/></label>
         {busy && activity.toLowerCase().includes('generat') && <div className="image-generation-progress" role="status"><span>{activity}</span><progress max={100} value={Number(activity.match(/(\d+)%/)?.[1] || 0)}/></div>}
-        <button className="image-generation-submit" type="submit" disabled={!imagePrompt.trim() || busy}><Sparkles size={16}/>{busy ? 'Generating…' : 'Generate Image'}</button>
+        <div className="image-generation-actions"><button className="image-generation-submit" type="submit" disabled={!imagePrompt.trim() || busy}><Sparkles size={16}/>{imageGenerationActive ? 'Generating…' : 'Generate Image'}</button>{imageGenerationActive && onCancelImage && <button className="image-generation-cancel" type="button" onClick={onCancelImage} aria-label="Cancel image generation"><X size={16}/><span>Cancel</span></button>}</div>
         {imageQuotaText && <small className="image-generation-quota">{imageQuotaText}</small>}
       </form>}
       {notice && <div className="home-attachment-notice" role="status">{notice}</div>}
