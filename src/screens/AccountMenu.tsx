@@ -1,0 +1,7 @@
+import { LockKeyhole, LogOut, Settings, ShieldCheck, Sparkles, UserRound, X } from 'lucide-react'
+
+type Props = { name: string; email: string; usage: string; onClose: () => void; onManage: () => void; onSettings: () => void; onSignOut: () => void }
+
+export function AccountMenu({ name, email, usage, onClose, onManage, onSettings, onSignOut }: Props) {
+  return <><button className="account-menu-dismiss" onClick={onClose} aria-label="Close account menu"><X size={1}/></button><section className="jarvis-account-menu" aria-label="Account menu"><div className="account-menu-user"><span className="account-avatar-large">{name.trim().slice(0, 1).toUpperCase() || <UserRound size={19}/>}</span><div><strong>{name || 'JARVIS account'}</strong><small>{email}</small></div><button onClick={onClose} aria-label="Close account menu"><X size={17}/></button></div><div className="account-menu-usage"><span><ShieldCheck size={16}/>Usage limits</span><strong>{usage}</strong></div><button onClick={onManage}><UserRound size={17}/>Manage account</button><button onClick={onSettings}><Settings size={17}/>Settings</button><button className="account-upgrade-disabled" disabled title="No upgrade service is configured"><Sparkles size={17}/>Upgrade to JARVIS Plus<small>Unavailable</small></button><div className="account-menu-security"><LockKeyhole size={15}/><span>Account and conversation access are protected by Supabase.</span></div><button className="account-sign-out" onClick={onSignOut}><LogOut size={17}/>Log out</button></section></>
+}

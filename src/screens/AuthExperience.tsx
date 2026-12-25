@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CheckCircle2, CircleAlert, Eye, EyeOff, KeyRound, LogOut, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
 import { authClient, authConfigured, currentUser, recoverPassword, register, signIn, signInWithProvider, signOut, updateAccount } from '../services/auth'
 import type { User } from '@supabase/supabase-js'
 import { subscribeAuthLifecycle } from '../services/auth-lifecycle'
 
 type Page = 'welcome' | 'login' | 'register' | 'recovery' | 'reset' | 'verify' | 'account'
-export function AuthExperience({ close }: { close: () => void }) {
+export function AuthExperience({ close, required = false }: { close: () => void; required?: boolean }) {
   const [page, setPage] = useState<Page>('welcome')
   const [user, setUser] = useState<User | null>(null)
   const [email, setEmail] = useState('')
@@ -16,6 +16,7 @@ export function AuthExperience({ close }: { close: () => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const running = useRef(false)
 
   useEffect(() => {
     const unsubscribeLifecycle = subscribeAuthLifecycle(result => {
@@ -36,8 +37,10 @@ export function AuthExperience({ close }: { close: () => void }) {
   }, [])
 
   const run = async (action: () => Promise<void>) => {
-    setBusy(true); setError(''); setNotice('')
+    if (running.current) return
+    running.current = true; setBusy(true); setError(''); setNotice('')
     try { await action() } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
+    running.current = false
   }
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
@@ -53,8 +56,8 @@ export function AuthExperience({ close }: { close: () => void }) {
   }
   const title = page === 'welcome' ? 'Activate JARVIS' : page === 'login' ? 'Welcome back' : page === 'register' ? 'Create account' : page === 'recovery' || page === 'reset' ? 'Reset access' : page === 'verify' ? 'Verify your email' : 'Account control'
 
-  return <div className="auth-experience">
-    <div className="auth-stars" aria-hidden="true"/><button className="auth-exit" onClick={close} aria-label="Close account"><ArrowLeft size={18}/></button>
+  return <div className={`auth-experience ${required ? 'auth-required' : ''}`}>
+    <div className="auth-stars" aria-hidden="true"/>{!required && <button className="auth-exit" onClick={close} aria-label="Close account"><ArrowLeft size={18}/></button>}
     <div className="auth-orbit-stage" aria-hidden="true"><span className="auth-ring auth-ring-one"/><span className="auth-ring auth-ring-two"/><span className="auth-ring auth-ring-three"/><span className="auth-orb"><i/><b/></span><span className="auth-scan"/></div>
     <div className="auth-brand"><span>JARVIS SYSTEM</span><i/> SECURE IDENTITY</div>
     <section className="auth-panel">

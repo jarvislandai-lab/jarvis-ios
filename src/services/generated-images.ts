@@ -47,6 +47,18 @@ export async function loadGeneratedImages(conversationId: string, userId: string
   } finally { db.close() }
 }
 
+export async function loadGeneratedImagesForUser(userId: string): Promise<GeneratedImage[]> {
+  const db = await database()
+  try {
+    const all = await new Promise<GeneratedImage[]>((resolve, reject) => {
+      const request = db.transaction(STORE, 'readonly').objectStore(STORE).getAll()
+      request.onsuccess = () => resolve(request.result as GeneratedImage[])
+      request.onerror = () => reject(new Error('Could not load generated images.'))
+    })
+    return all.filter(item => item.userId === userId).sort((a, b) => b.createdAt - a.createdAt)
+  } finally { db.close() }
+}
+
 export async function deleteGeneratedImages(conversationId?: string, userId?: string) {
   const db = await database()
   try {

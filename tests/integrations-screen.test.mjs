@@ -4,12 +4,11 @@ import { readFile } from 'node:fs/promises'
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('Connections remains a separate bottom tab, opens its dedicated screen, and Actions leaves top-level navigation', async () => {
+test('Connections remains available in the main navigation and Actions stays within the workspace', async () => {
   const app = await read('src/IOSApp.tsx')
-  assert.match(app, /id: 'integrations'.*label: 'Connections'/)
   assert.match(app, /tab === 'integrations'.*<IntegrationsScreen/s)
-  assert.match(await read('src/ios-app.css'), /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/)
-  assert.match(app, /id: 'home'.*label: 'Chat'/)
+  assert.match(await read('src/screens/NavigationDrawer.tsx'), /label: 'Library'/)
+  assert.doesNotMatch(app, /<nav className="mobile-nav"/)
   assert.doesNotMatch(app, /label: 'Actions'/)
 })
 

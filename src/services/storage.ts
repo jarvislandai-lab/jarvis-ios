@@ -1,6 +1,7 @@
 import type { CloudProviderId, Conversation, DotId, ProviderId } from './types'
 
 const CONVERSATIONS = 'jarvis.mobile.conversations.v1'
+const accountConversationsKey = (userId: string) => `jarvis.mobile.conversations.v2.${userId}`
 const SETTINGS = 'jarvis.mobile.settings.v1'
 const SKYDIVE_HISTORY = 'jarvis.mobile.skydive.v1'
 export type MobileTheme = 'midnight' | 'blue' | 'violet' | 'cyan' | 'glass' | 'minimal'
@@ -19,8 +20,8 @@ export const CLOUD_PROVIDERS: { id: CloudProviderId; name: string; accent: strin
 function read<T>(key: string, fallback: T): T {
   try { const value = localStorage.getItem(key); return value ? JSON.parse(value) as T : fallback } catch { return fallback }
 }
-export const loadConversations = (): Conversation[] => read(CONVERSATIONS, [])
-export const saveConversations = (items: Conversation[]) => localStorage.setItem(CONVERSATIONS, JSON.stringify(items))
+export const loadConversations = (userId?: string): Conversation[] => read(userId ? accountConversationsKey(userId) : CONVERSATIONS, [])
+export const saveConversations = (items: Conversation[], userId?: string) => localStorage.setItem(userId ? accountConversationsKey(userId) : CONVERSATIONS, JSON.stringify(items))
 export const loadSettings = (): MobileSettings => ({ ...DEFAULT_SETTINGS, ...read<Partial<MobileSettings>>(SETTINGS, {}) })
 export const saveSettings = (settings: MobileSettings) => localStorage.setItem(SETTINGS, JSON.stringify(settings))
 export const loadSkydiveHistory = (): SkydiveRecord[] => read(SKYDIVE_HISTORY, [])

@@ -38,7 +38,7 @@ test('the chat Dot selector is visual, includes all Dots, and persists the activ
   const home = await readFile(new URL('../src/screens/HomeScreen.tsx', import.meta.url), 'utf8')
   const app = await readFile(new URL('../src/IOSApp.tsx', import.meta.url), 'utf8')
   assert.match(home, /Choose a Dot/)
-  assert.match(home, /DOTS\.map\(item =>/)
+  assert.match(home, /DOTS\.filter\(item => item\.id !== 'jarvis'\)\.map\(item =>/)
   assert.match(home, /onActiveDotChange\?\./)
   assert.match(home, /selectDot\('chat'\)/)
   assert.match(app, /jarvis\.chat\.active-dot\.v1/)

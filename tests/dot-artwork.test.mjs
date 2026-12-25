@@ -26,7 +26,7 @@ test('the chat Dot selector and existing workflow use the shared artwork compone
   assert.match(app, /<DotArtwork dot=\{dot\.id\}/)
   assert.match(app, /<DotArtwork dot=\{activeDot\.id\}/)
   assert.match(app, /<DotArtwork dot=\{dot\.id\} label=\{dot\.name\}/)
-  assert.match(home, /DOTS\.map\(item =>/)
+  assert.match(home, /DOTS\.filter\(item => item\.id !== 'jarvis'\)\.map\(item =>/)
   assert.match(home, /<DotArtwork dot=\{item\.id\} label=\{item\.name\}/)
   assert.match(home, /className="chat-dot-selector"/)
 })
