@@ -151,6 +151,10 @@ html[data-reduce=true] *, html[data-reduce=true] *::before, html[data-reduce=tru
   #root .mobile-page :is(.assistant-overview-grid,.theme-grid,.integration-overview-card) { grid-template-columns:1fr 1fr }
   #root .home-agent-select { padding:0 6px }
 }
+@media (max-width:370px) {
+  #root .home-tools-trigger { min-width:64px; padding-inline:8px }
+  #root .home-composer-bottom>button, #root .home-attach-wrap>button { flex-basis:40px; width:40px; min-width:40px }
+}
 
 #root .identity .identity-brand { justify-content:flex-start; gap:10px }
 #root .identity .identity-brand canvas { width:66px!important; height:66px!important; flex:none }
