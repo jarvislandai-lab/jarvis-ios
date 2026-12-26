@@ -24,6 +24,8 @@ test('native local image engine is target-registered and uses Apple Core ML SDXL
   assert.match(native, /guard #available\(iOS 17\.0, \*\)/)
   assert.match(native, /@available\(iOS 17\.0, \*\)\s+private func runInference/)
   assert.match(native, /@available\(iOS 17\.0, \*\)\s+private func installModelFiles/)
+  assert.match(native, /private func verifyDownloadedFile.*verifyModelFile/)
+  assert.match(native, /private func verify.*verifyModelFile/)
   assert.match(native, /generateImages\(configuration: settings\)/)
   assert.match(native, /\.cpuAndNeuralEngine/)
 })
