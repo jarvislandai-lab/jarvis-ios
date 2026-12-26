@@ -514,7 +514,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         let free = (fs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         let download = BackgroundModelDownloads.shared.snapshot()
         call.resolve(["modelId": modelID, "installed": installed, "availableStorageBytes": free,
-                      "downloadBytes": 3_280_000_000, "minimumIOS": "16.2",
+                      "downloadBytes": 3_280_000_000, "minimumIOS": "17.0",
                       "license": "CreativeML Open RAIL++-M", "licenseURL": "https://huggingface.co/LocalMuseAI/coreml-dreamshaper-xl-lightning-6bit-v2/blob/f455dd090821ee8419a502343c5644f822f104d0/LICENSE.md",
                       "offlineInference": installed, "imageToImage": false,
                       "downloadStatus": download.status, "downloadedBytes": download.downloaded, "totalBytes": download.total,
@@ -523,6 +523,10 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc public func installModel(_ call: CAPPluginCall) {
+        guard #available(iOS 17.0, *) else {
+            call.reject("DreamShaper XL Lightning requires iOS 17 or later.", "UNSUPPORTED_IOS_VERSION")
+            return
+        }
         guard call.getBool("acceptModelLicense") == true else {
             call.reject("Review and accept the Stable Diffusion model license before downloading.", "MODEL_LICENSE_REQUIRED")
             return
@@ -583,14 +587,17 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc public func generate(_ call: CAPPluginCall) {
+        guard #available(iOS 17.0, *) else {
+            call.reject("DreamShaper XL Lightning requires iOS 17 or later.", "UNSUPPORTED_IOS_VERSION")
+            return
+        }
         guard !modelBusy() else {
             call.reject("Wait for the current Core ML operation to finish before trying again.", "MODEL_BUSY")
             return
         }
-        guard #available(iOS 16.2, *),
-              let conversationId = call.getString("conversationId"), !conversationId.isEmpty,
+        guard let conversationId = call.getString("conversationId"), !conversationId.isEmpty,
               let prompt = call.getString("prompt")?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else {
-            call.reject("A prompt and conversation ID are required. The Core ML engine requires iOS 16.2 or later.", "INVALID_REQUEST")
+            call.reject("A prompt and conversation ID are required.", "INVALID_REQUEST")
             return
         }
         let mode = call.getString("mode") ?? "balanced"
@@ -651,7 +658,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["cancelled": cancelled])
     }
 
-    @available(iOS 16.2, *)
+    @available(iOS 17.0, *)
     private func runInference(prompt: String, conversationId: String, mode: String, seed: UInt32, negative: String, temporary: Bool, cancellation: ImageCancellation) async throws -> [String: Any] {
         guard !cancellation.isCancelled else { throw CancellationError() }
         let availableMemory = os_proc_available_memory()
@@ -716,6 +723,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             && FileManager.default.fileExists(atPath: modelDirectory.appendingPathComponent("merges.txt").path)
     }
 
+    @available(iOS 17.0, *)
     private func installModelFiles(cancellation: ImageCancellation) async throws -> Int64 {
         let componentItems = try await fetchManifest()
         let downloads = BackgroundModelDownloads.shared
@@ -788,7 +796,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    @available(iOS 16.2, *)
+    @available(iOS 17.0, *)
     private func validateAndLoadModel(at directory: URL) throws {
         guard os_proc_available_memory() > 2_750_000_000 else {
             throw NSError(domain: "JarvisLocalImage", code: 12, userInfo: [NSLocalizedDescriptionKey: "The model was downloaded and verified, but the iPhone needs more free memory to initialize it. Close other apps and retry model setup."])
