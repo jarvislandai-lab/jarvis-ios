@@ -112,7 +112,7 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
     if (imagePanelOpen) { dismiss(); studio.current?.showModal() }
     else studio.current?.close()
   }, [imagePanelOpen])
-  const size = 120
+  const size = 168
   const selected = DOTS.find(item => item.id === dot)
   const imageGenerationActive = busy && /generating locally|generating an image with gemini|preparing core ml inference/i.test(activity)
   const selectDot = (next: DotId | 'chat') => { setDot(next); onActiveDotChange?.(next); setDotSelectorOpen(false) }
