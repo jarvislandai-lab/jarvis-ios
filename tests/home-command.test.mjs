@@ -9,7 +9,16 @@ import { imageProviderSupportsVision, MAX_HOME_IMAGE_BYTES, supportedHomeDocumen
 
 const app = readFileSync(new URL('../src/IOSApp.tsx', import.meta.url), 'utf8')
 const home = readFileSync(new URL('../src/screens/HomeScreen.tsx', import.meta.url), 'utf8')
+const workspaceCss = readFileSync(new URL('../src/workspace.css', import.meta.url), 'utf8')
 const css = readFileSync(new URL('../src/ios-app.css', import.meta.url), 'utf8')
+
+test('home composer keeps Dot and Tools controls on their own readable row', () => {
+  assert.match(workspaceCss, /grid-template-rows:auto auto auto/)
+  assert.match(workspaceCss, /home-composer-top.*display:flex/)
+  assert.match(workspaceCss, /home-composer-bottom.*grid-row:3; grid-column:1/)
+  assert.match(workspaceCss, /home-tools-trigger.*white-space:nowrap/)
+  assert.match(workspaceCss, /home-agent-select span.*min-width:0; white-space:nowrap/)
+})
 const voiceSwift = readFileSync(new URL('../ios/App/App/JarvisVoicePlugin.swift', import.meta.url), 'utf8')
 const cloudSwift = readFileSync(new URL('../ios/App/App/CloudAIPlugin.swift', import.meta.url), 'utf8')
 const plist = readFileSync(new URL('../ios/App/App/Info.plist', import.meta.url), 'utf8')
