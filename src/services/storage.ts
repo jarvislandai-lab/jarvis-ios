@@ -7,9 +7,9 @@ const accountConversationsKey = (userId: string) => `jarvis.mobile.conversations
 const SETTINGS = 'jarvis.mobile.settings.v1'
 const SKYDIVE_HISTORY = 'jarvis.mobile.skydive.v1'
 export type MobileTheme = 'midnight' | 'blue' | 'violet' | 'cyan' | 'glass' | 'minimal' | 'light' | 'system'
-export type MobileSettings = { provider: ProviderId; selectedModel: string; selectionMode: 'automatic' | 'manual'; ollamaEndpoint: string; selectedDot: DotId; voiceEnabled: boolean; speakReplies: boolean; autonomousLearning: boolean; localOnly: boolean; language: string; voiceIdentifier: string; speechRate: number; theme: MobileTheme; userName: string }
+export type MobileSettings = { provider: ProviderId; selectedModel: string; selectionMode: 'manual'; ollamaEndpoint: string; selectedDot: DotId; voiceEnabled: boolean; speakReplies: boolean; autonomousLearning: boolean; localOnly: boolean; language: string; voiceIdentifier: string; speechRate: number; theme: MobileTheme; userName: string }
 export type SkydiveRecord = { id: string; task: string; result: string; createdAt: number; steps: { dot: DotId; state: string }[] }
-export const DEFAULT_SETTINGS: MobileSettings = { provider: 'foundation', selectedModel: '', selectionMode: 'automatic', ollamaEndpoint: '', selectedDot: 'personal', voiceEnabled: false, speakReplies: false, autonomousLearning: false, localOnly: true, language: 'auto', voiceIdentifier: '', speechRate: 0.48, theme: 'midnight', userName: '' }
+export const DEFAULT_SETTINGS: MobileSettings = { provider: 'foundation', selectedModel: '', selectionMode: 'manual', ollamaEndpoint: '', selectedDot: 'personal', voiceEnabled: false, speakReplies: false, autonomousLearning: false, localOnly: true, language: 'auto', voiceIdentifier: '', speechRate: 0.48, theme: 'midnight', userName: '' }
 
 export const CLOUD_PROVIDERS: { id: CloudProviderId; name: string; accent: string; url: string }[] = [
   { id: 'openai', name: 'OpenAI', accent: '#93d7c4', url: 'https://platform.openai.com/api-keys' },
@@ -36,7 +36,7 @@ export const saveConversations = (items: Conversation[], userId?: string) => loc
 export function loadSettings(owner?: string): MobileSettings {
   const legacy=read<Partial<MobileSettings>>(SETTINGS,{})
   const raw = owner ? read<Partial<MobileSettings>>(SETTINGS+'.'+owner, {
-    ...legacy, provider:'foundation', selectionMode:'automatic', selectedModel:'', localOnly:true,
+    ...legacy, provider:'foundation', selectionMode:'manual', selectedModel:'', localOnly:true,
     autonomousLearning:false, ollamaEndpoint:'', userName:'',
   }) : legacy
   const config = {...DEFAULT_SETTINGS}
@@ -49,7 +49,7 @@ export function loadSettings(owner?: string): MobileSettings {
   if (!DOTS.some(item=>item.id===config.selectedDot)) config.selectedDot=DEFAULT_SETTINGS.selectedDot
   if (!['auto','hy-AM','ru-RU','en-US'].includes(config.language)) config.language='auto'
   if (!['midnight','blue','violet','cyan','glass','minimal','light','system'].includes(config.theme)) config.theme='system'
-  if (!['manual','automatic'].includes(config.selectionMode)) config.selectionMode='automatic'
+  config.selectionMode='manual'
   config.speechRate=Math.min(.58,Math.max(.38,config.speechRate))
   return config
 }

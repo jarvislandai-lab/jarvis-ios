@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Menu, Check, Circle, Square, ArrowUp, AudioLines, BookOpen, Bot, ChevronDown, Clock3, CornerUpLeft, Eye, FileText, ImagePlus, Paperclip, Search, ScanSearch, Sparkles, UserRound, X } from 'lucide-react'
 import { DOTS, type ChatMessage, type DotId } from '../services/types'
 import { filterChatCommands, parseChatCommand } from '../services/chat-commands'
@@ -7,8 +7,9 @@ import { Answer, ChatTools, type Act } from './ChatTools'
 import { labels } from '../services/preferences'
 import { GeneratedImageCard } from './GeneratedImageCard'
 import { DotArtwork } from './DotArtwork'
+const PresentationCard = lazy(() => import('./PresentationCard').then(module => ({ default: module.PresentationCard })))
 import type { GeneratedImage } from '../services/generated-images'
-import { presets, validSeed, type ImageOptions, type LocalImageMode } from '../services/local-image-prompt'
+import { validSeed, type ImageOptions, type LocalImageMode } from '../services/local-image-prompt'
 
 type Props = {
   retryImage?: { prompt: string; engine: 'local' | 'gemini'; options: ImageOptions; mode: LocalImageMode }
@@ -59,9 +60,11 @@ type Props = {
   onRemoveImage?: (index: number) => void
   onRemoveFile?: (index: number) => void
   onRemoveVideo?: (index: number) => void
+  onPresentationChange?: (messageId: string, spec: import('../services/presentation').DeckSpec) => void
+  onPresentationRegenerate?: (messageId: string, index: number) => Promise<void>
 }
 
-export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,retryImage, initialDraft, onDraft, geminiAvailable, name, modelLabel, modelChoices = [], temporary = false, onMenu, onOpenModelSelector, onSelectModel, onTemporary, onAccount, onTaskMode, busy, phase = 'idle', historyCount = 0, initialAgent = 'chat', onActiveDotChange, onTeamCommand, messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onGenerateImage, onCancelImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo }: Props) {
+export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,retryImage, initialDraft, onDraft, geminiAvailable, name, modelLabel, modelChoices = [], temporary = false, onMenu, onOpenModelSelector, onSelectModel, onTemporary, onAccount, onTaskMode, busy, phase = 'idle', historyCount = 0, initialAgent = 'chat', onActiveDotChange, onTeamCommand, messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onGenerateImage, onCancelImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo, onPresentationChange, onPresentationRegenerate }: Props) {
   const ui=labels[locale]
   const [limit,setLimit]=useState(40)
   const [text, updateText] = useState(initialDraft || '')
@@ -99,11 +102,12 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
   const [imageMode, setImageMode] = useState<LocalImageMode>(defaultQuality)
   const [dotSelectorOpen, setDotSelectorOpen] = useState(false)
   const [modelSelectorOpen, setModelSelectorOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const commandQuery = text.match(/^\/([^\s]*)$/)?.[1] ?? ''
   const commandPickerOpen = text.startsWith('/') && !/\s/.test(text)
   const filteredCommands = filterChatCommands(commandQuery)
   useEffect(() => setDot(initialAgent), [initialAgent])
-  const dismiss = () => { setAttachmentsOpen(false); setDotSelectorOpen(false); setModelSelectorOpen(false) }
+  const dismiss = () => { setAttachmentsOpen(false); setDotSelectorOpen(false); setModelSelectorOpen(false); setToolsOpen(false) }
   useEffect(() => {
     if (imagePanelOpen) { dismiss(); studio.current?.showModal() }
     else studio.current?.close()
@@ -148,7 +152,7 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
       <div className="home-system-status">JARVIS</div>
       {!text && messages.length === 0 && !imagePreviews.length && !filePreviews.length && !videoPreviews.length && <div className="home-welcome"><h1>{ui[1]}{name ? `, ${name}` : ''}.</h1><p>{ui[2]}</p></div>}
     </div>}
-    {(showConversation || messages.length > 0) && <section className="home-inline-conversation" aria-label="JARVIS conversation"><div className="home-inline-head"><strong>{selected?.name || 'JARVIS'} · CONVERSATION</strong></div><div className="home-inline-messages">{messages.length>limit&&<button className="earlier" onClick={()=>{follow.current=false;setLimit(v=>v+40)}}>Show earlier messages</button>}{messages.slice(-limit).map(message => { const messageImages = message.role === 'user' ? imagePreviews.filter(item => message.text.includes(item.name)) : []; const messageFiles = message.role === 'user' ? filePreviews.filter(item => message.text.includes(item.name)) : []; const messageVideos = videoPreviews.filter(item => message.text.includes(item.name)); const generated = (message.generatedImageIds || []).flatMap(id => { const image = generatedImages.find(item => item.id === id); return image ? [image] : [] }); return <article key={message.id} className={`home-inline-message ${message.role}`}><small>{message.role === 'user' ? 'YOU' : 'JARVIS'}</small><Answer streaming={busy&&messages.at(-1)===message} text={message.text || (busy ? activity || 'Thinking…' : '')}/>{generated.map(image => <GeneratedImageCard key={image.id} image={image} onRegenerate={onRegenerateImage}/>)}{messageImages.length > 0 && <div className="home-message-attachments">{messageImages.map((item, index) => <img key={`${item.name}-${index}`} src={item.preview} alt={item.name}/>)}</div>}{messageFiles.map((file, index) => <div className="home-message-file" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{(file.bytes / 1024).toFixed(0)} KB · attached document</small></span></div>)}{messageVideos.map(video => <video key={video.id} className="chat-video-preview" src={video.src} poster={video.poster} controls playsInline preload="metadata" aria-label={`Video ${video.name}`} />)}{act&&!busy&&message.text&&<ChatTools message={message} act={act} temporary={temporary} latest={!retryImage&&messages.at(-1)===message}/>}</article> })}{busy && !!messages.at(-1)?.text && <div className="home-inline-thinking" role="status">{activity || 'JARVIS is thinking…'}</div>}</div></section>}
+    {(showConversation || messages.length > 0) && <section className="home-inline-conversation" aria-label="JARVIS conversation"><div className="home-inline-head"><strong>{selected?.name || 'JARVIS'} · CONVERSATION</strong></div><div className="home-inline-messages">{messages.length>limit&&<button className="earlier" onClick={()=>{follow.current=false;setLimit(v=>v+40)}}>Show earlier messages</button>}{messages.slice(-limit).map(message => { const messageImages = message.role === 'user' ? imagePreviews.filter(item => message.text.includes(item.name)) : []; const messageFiles = message.role === 'user' ? filePreviews.filter(item => message.text.includes(item.name)) : []; const messageVideos = videoPreviews.filter(item => message.text.includes(item.name)); const generated = (message.generatedImageIds || []).flatMap(id => { const image = generatedImages.find(item => item.id === id); return image ? [image] : [] }); return <article key={message.id} className={`home-inline-message ${message.role}`}><small>{message.role === 'user' ? 'YOU' : 'JARVIS'}</small><Answer streaming={busy&&messages.at(-1)===message} text={message.text || (busy ? activity || 'Thinking…' : '')}/>{message.presentation&&<Suspense fallback={<p role="status">Opening presentation editor…</p>}><PresentationCard value={message.presentation} onChange={spec=>onPresentationChange?.(message.id,spec)} onRegenerateSlide={index=>onPresentationRegenerate?.(message.id,index) || Promise.resolve()}/></Suspense>}{generated.map(image => <GeneratedImageCard key={image.id} image={image} onRegenerate={onRegenerateImage}/>)}{messageImages.length > 0 && <div className="home-message-attachments">{messageImages.map((item, index) => <img key={`${item.name}-${index}`} src={item.preview} alt={item.name}/>)}</div>}{messageFiles.map((file, index) => <div className="home-message-file" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{(file.bytes / 1024).toFixed(0)} KB · attached document</small></span></div>)}{messageVideos.map(video => <video key={video.id} className="chat-video-preview" src={video.src} poster={video.poster} controls playsInline preload="metadata" aria-label={`Video ${video.name}`} />)}{act&&!busy&&message.text&&<ChatTools message={message} act={act} temporary={temporary} latest={!retryImage&&messages.at(-1)===message}/>}</article> })}{busy && !!messages.at(-1)?.text && <div className="home-inline-thinking" role="status">{activity || 'JARVIS is thinking…'}</div>}</div></section>}
 
       {!busy&&!text&&messages.at(-1)?.role==='assistant'&&!!messages.at(-1)?.text&&!retryImage&&
         <div className="followups" aria-label="Follow-up suggestions">
@@ -179,8 +183,10 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
       <form ref={composer} className="home-ask command-composer" onSubmit={event => { event.preventDefault(); submitText() }}>
         <div className="home-composer-top">
           <button type="button" className={`home-agent-select ${dot !== 'chat' ? 'dot-selected' : ''}`} aria-expanded={dotSelectorOpen} aria-label={dot === 'chat' ? 'Choose an AI Dot' : `Selected Dot: ${selected?.name}. Change Dot`} onClick={() => { dismiss(); setDotSelectorOpen(!dotSelectorOpen) }}><Sparkles size={16}/>{dot === 'chat' && <span>Auto</span>}{dot !== 'chat' && <span>{selected?.name.replace(/ Dot$/, '')}</span>}<ChevronDown size={14}/></button>
+          <button type="button" className="home-tools-trigger" aria-expanded={toolsOpen} onClick={() => { setAttachmentsOpen(false); setDotSelectorOpen(false); setModelSelectorOpen(false); setToolsOpen(value => !value) }}><Sparkles size={15}/> Tools</button>
           {dot !== 'chat' && <button type="button" className="home-active-dot-clear" onClick={() => selectDot('chat')}>Automatic</button>}
         </div>
+        {toolsOpen && <div className="home-tools-menu" role="menu" aria-label="JARVIS tools"><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); setDotSelectorOpen(true) }}><Bot size={16}/><span><strong>Choose a Dot</strong><small>Route the next request to a specialist</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); onTaskMode?.() }}><Sparkles size={16}/><span><strong>Team Mode</strong><small>Delegate a task to the available Dots</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); onAssistant?.() }}><UserRound size={16}/><span><strong>Personal assistant</strong><small>Open memory, tasks and saved notes</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); onHistory?.() }}><Search size={16}/><span><strong>Search conversations</strong><small>Find a saved chat in history</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); setImagePrompt(text.trim()); setImagePanelOpen(true) }}><ImagePlus size={16}/><span><strong>Create an image</strong><small>Generate with local SDXL Lightning or connected Gemini</small></span></button></div>}
         {commandPickerOpen && <div className="chat-command-picker" role="listbox" aria-label="Available JARVIS commands"><div className="chat-command-picker-head"><Search size={14}/><span>COMMANDS</span><small>Type to filter</small></div>{filteredCommands.map(command => <button type="button" role="option" key={command.name} onMouseDown={event => event.preventDefault()} onClick={() => { if (command.name === '/dot') { setDotSelectorOpen(true); setText('') } else if (command.name === '/image') { setImagePanelOpen(true); setText('') } else setText(`${command.name} `) }}><span className="chat-command-icon"><Bot size={16}/></span><span><strong>{command.name}</strong><small>{command.description}</small></span></button>)}{filteredCommands.length === 0 && <p>No matching commands</p>}</div>}
         {dotSelectorOpen && <div className="chat-dot-selector" role="dialog" aria-label="Choose an AI Dot"><div className="chat-dot-selector-head"><span><strong>Choose a Dot</strong><small>Select who handles your next message</small></span><button type="button" onClick={() => setDotSelectorOpen(false)} aria-label="Close Dot selector"><X size={17}/></button></div><button type="button" className={`chat-dot-option ${dot === 'chat' ? 'selected' : ''}`} aria-pressed={dot === 'chat'} onClick={() => selectDot('chat')}><span className="chat-dot-option-art"><Sparkles size={18}/></span><span><strong>Automatic</strong><small>JARVIS routes each task to a suitable agent</small></span>{dot === 'chat' ? <Check size={18}/> : <Circle size={14}/>}</button>{DOTS.filter(item => item.id !== 'jarvis').map(item => <button type="button" className={`chat-dot-option ${dot === item.id ? 'selected' : ''}`} key={item.id} aria-pressed={dot === item.id} onClick={() => selectDot(item.id)} style={{ '--dot-color': item.color } as React.CSSProperties}><DotArtwork dot={item.id} label={item.name} fallback={item.icon} className="chat-dot-option-art"/><span><strong>{item.name.replace(/ Dot$/, '')}</strong><small>{item.id === 'computer' ? 'Use Computer Control status and supported phone actions' : item.role}</small></span>{dot === item.id ? <Check size={18}/> : <Circle size={14}/>}</button>)}</div>}
         <textarea value={text} onFocus={dismiss} onChange={event => { dismiss(); setText(event.target.value) }} placeholder={ui[0]} aria-label="Ask anything" rows={2} enterKeyHint="enter" />
@@ -211,13 +217,11 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
         <header><strong>JARVIS IMAGE STUDIO</strong><button type="button" aria-label="Close image generation" onClick={() => setImagePanelOpen(false)}><X size={20}/></button></header>
         <label>Describe your image<textarea value={imagePrompt} onChange={event => setImagePrompt(event.target.value)} placeholder="Subject, setting, style and light" rows={3}/></label>
         <label>Engine<select value={imageProvider} onChange={event => setImageProvider(event.target.value as 'local' | 'gemini')}>
-          <option value="local">Local On-Device - SD 1.5</option>
+          <option value="local">Local On-Device - SDXL Lightning</option>
           <option disabled={!geminiAvailable} value="gemini">Gemini - {geminiAvailable ? 'Cloud' : 'Connect in Settings'}</option>
         </select></label>
         {imageProvider === 'local' ? <>
-          <label>Preset<select value={imageMode} onChange={event => setImageMode(event.target.value as LocalImageMode)}>
-            {Object.entries(presets).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-          </select></label>
+          <small>Fast SDXL Lightning profile: 4 inference steps at 1024 × 1024.</small>
           <details><summary>Advanced controls</summary>
             <label>Seed (optional)<input inputMode="numeric" placeholder="Random" value={seed} onChange={event => setSeed(event.target.value)}/></label>
             {!validSeed(seed) && <small role="alert">Enter an integer from 0 to 4294967295.</small>}

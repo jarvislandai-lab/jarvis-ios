@@ -1,7 +1,7 @@
 export type DotId = 'jarvis' | 'code' | 'research' | 'business' | 'security' | 'computer' | 'personal'
 export type ProviderId = 'foundation' | 'llama' | 'ollama' | 'openai' | 'gemini' | 'claude' | 'deepseek' | 'grok'
 export type CloudProviderId = Extract<ProviderId, 'openai' | 'gemini' | 'claude' | 'deepseek' | 'grok'>
-export type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string; createdAt: number; dot?: DotId; generatedImageIds?: string[] }
+export type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string; createdAt: number; dot?: DotId; generatedImageIds?: string[]; presentation?: import('./presentation').DeckSpec }
 export type Conversation = { id: string; title: string; dot: DotId | 'chat'; messages: ChatMessage[]; updatedAt: number; pinned?: boolean; temporary?: boolean }
 export type DeviceCapabilities = {
   nativeApp: boolean

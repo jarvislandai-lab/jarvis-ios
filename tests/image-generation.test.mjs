@@ -34,7 +34,7 @@ test('image creation phrases win over edit context and ordinary conversation', (
   assert.equal(parseImageIntent('Change the lighting', true), 'edit')
   assert.equal(parseImageIntent('Make it cinematic', false), null)
   assert.equal(parseImageIntent('Add mountains', false), null)
-  assert.match(professionalizeLocalImagePrompt('Tonight'), /^Tonight, night sky/i)
+  assert.match(professionalizeLocalImagePrompt('Tonight'), /^A cinematic evening city street after dusk/i)
   assert.equal(routeConversationIntent('Tonight').kind, 'IMAGE_GENERATION')
   assert.equal(routeConversationIntent('A beautiful city at night').kind, 'IMAGE_GENERATION')
   assert.equal(routeConversationIntent('Explain why cities use street lights').kind, 'CHAT')
@@ -53,10 +53,13 @@ test('chat submission keeps new image requests on the local image path and store
 
 test('short local prompts gain professional detail without replacing the requested subject', () => {
   const result = professionalizeLocalImagePrompt('A beautiful city at night')
-  assert.equal(result, 'A beautiful city at night')
-  assert.equal(professionalizeLocalImagePrompt('Generate an image of a city at night'), 'a city at night, illuminated windows')
+  assert.match(result, /^A beautiful city at night, layered foreground and background/)
+  assert.match(professionalizeLocalImagePrompt('Create an image of a Lamborghini outside a modern house'), /^a Lamborghini outside a modern house, clear hero angle/)
+  assert.match(professionalizeLocalImagePrompt('Generate an image of a city at night'), /^a city at night, illuminated windows/)
+  assert.match(professionalizeLocalImagePrompt('Tonight'), /warm window lights against a deep blue sky/)
   const detailed = 'Flat ink illustration of a rose, from above, diffuse light, no shadows'
   assert.equal(professionalizeLocalImagePrompt(detailed), detailed)
+  assert.equal(professionalizeLocalImagePrompt('A detailed image prompt with more than twenty four words already includes enough instructions to guide composition and lighting while preserving the user requested style and intended subject without extra generic filler'), 'A detailed image prompt with more than twenty four words already includes enough instructions to guide composition and lighting while preserving the user requested style and intended subject without extra generic filler')
   assert.equal(professionalizeLocalImagePrompt('  '), '')
 })
 
@@ -173,8 +176,8 @@ test('the Supabase migration scopes quota to auth.uid and serializes concurrent 
 })
 
 test('local output keeps the native PNG, seed, timing and mode across reload', async () => {
-  const metadata = { mode:'balanced', seed:0, negativePrompt:'blur', steps:20, width:512, height:512, durationMs:9500 }
-  const model = 'sd15-coreml-split-einsum'
+  const metadata = { mode:'balanced', seed:0, negativePrompt:'blur', steps:4, width:1024, height:1024, durationMs:9500 }
+  const model = 'dreamshaper-xl-lightning-6bit'
   const result = await generateImageForConversation({...request,model,conversationId:'local-reload'}, {
     reserve: async () => ({allowed:true,reservationId:'reserved',quota}),
     generate: async () => ({...success,model,...metadata}),

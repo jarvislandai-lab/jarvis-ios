@@ -177,7 +177,6 @@ dialog::backdrop { background:#040812aa }
 #root .mobile-chat-page .mobile-composer-tools { background:var(--panel) }
 #root .mobile-setup-backdrop, #root .voice-screen, #root .jarvis-account-menu { overflow:auto; max-height:100% }
 #root .auth-experience { position:absolute }
-#root [data-theme=light] :is(.mobile-header,.mobile-page,.mobile-chat-page) { color-scheme:dark; background:#131c2e; color:#eef4ff; --ink:#eef4ff; --muted:#abb9d2; --panel:#171f30 }
 @container (max-height: 360px) {
   #root .app-topbar { padding:0 }
   #root .command-composer textarea { height:40px }

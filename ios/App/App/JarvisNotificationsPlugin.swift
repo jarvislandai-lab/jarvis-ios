@@ -1,12 +1,15 @@
 import Capacitor
 import Foundation
 import UserNotifications
+import AVFoundation
+import Speech
 
 @objc(JarvisNotificationsPlugin)
 public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "JarvisNotificationsPlugin"
     public let jsName = "JarvisNotifications"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "permissionStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "downloadAlerts", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "taskCompleted", returnType: CAPPluginReturnPromise),
@@ -16,6 +19,37 @@ public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private static let downloadSetting = "jarvis.downloadAlerts"
     private static let downloadID = "jarvis.downloadReady"
+
+    // Read-only. Opening Settings must never trigger a system permission prompt.
+    @objc func permissionStatus(_ call: CAPPluginCall) {
+        let microphone: String
+        switch AVAudioSession.sharedInstance().recordPermission {
+        case .granted: microphone = "Allowed"
+        case .denied: microphone = "Denied"
+        case .undetermined: microphone = "Not requested"
+        @unknown default: microphone = "Unknown"
+        }
+        let speech: String
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: speech = "Allowed"
+        case .restricted: speech = "Restricted"
+        case .denied: speech = "Denied"
+        case .notDetermined: speech = "Not requested"
+        @unknown default: speech = "Unknown"
+        }
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let alerts: String
+            switch settings.authorizationStatus {
+            case .authorized: alerts = "Allowed"
+            case .provisional: alerts = "Quiet delivery"
+            case .ephemeral: alerts = "Temporary"
+            case .denied: alerts = "Denied"
+            case .notDetermined: alerts = "Not requested"
+            @unknown default: alerts = "Unknown"
+            }
+            call.resolve(["microphone": microphone, "speech": speech, "notifications": alerts])
+        }
+    }
 
     @objc func downloadAlerts(_ call: CAPPluginCall) {
         if let enabled = call.getBool("enabled") {

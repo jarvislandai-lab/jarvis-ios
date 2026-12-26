@@ -12,3 +12,7 @@ if (!root) throw new Error('JARVIS iOS root element is missing.')
 document.title = 'JARVIS'
 document.documentElement.dataset.jarvisTarget = 'ios'
 createRoot(root).render(<React.StrictMode><Recovery><IOSApp /></Recovery></React.StrictMode>)
+import '@fontsource/noto-sans/400.css'
+import '@fontsource/noto-sans/700.css'
+import '@fontsource/noto-sans-armenian/400.css'
+import '@fontsource/noto-sans-armenian/700.css'

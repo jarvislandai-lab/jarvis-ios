@@ -258,7 +258,12 @@ final class BackgroundModelDownloads: NSObject, URLSessionDownloadDelegate, @unc
     }
 
     private func downloadURL(for item: ModelFile, revision: String) -> URL? {
-        var parts = URLComponents(string: "https://huggingface.co/apple/coreml-stable-diffusion-v1-5/resolve/\(revision)/\(item.source)")
+        // Keep URLs for a pre-upgrade SD 1.5 background session valid while
+        // the persisted old task state is being reconciled.
+        let repository = revision == "c63580e549bc0ca6c27381d0640c1eb1b68b00b1"
+            ? "apple/coreml-stable-diffusion-v1-5"
+            : "LocalMuseAI/coreml-dreamshaper-xl-lightning-6bit-v2"
+        var parts = URLComponents(string: "https://huggingface.co/\(repository)/resolve/\(revision)/\(item.source)")
         parts?.queryItems = [URLQueryItem(name: "download", value: "true")]
         return parts?.url
     }
@@ -471,7 +476,7 @@ final class BackgroundModelDownloads: NSObject, URLSessionDownloadDelegate, @unc
     }
 }
 
-/// Native, on-device Stable Diffusion 1.5 inference. Model weights are fetched
+/// Native, on-device SDXL-Lightning inference. Model weights are fetched
 /// only after an explicit install request and are never included in the IPA.
 @objc(LocalImageGenerationPlugin)
 public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -485,19 +490,12 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
     ]
 
-    private let repo = "apple/coreml-stable-diffusion-v1-5"
-    private let revision = "c63580e549bc0ca6c27381d0640c1eb1b68b00b1"
-    private let modelID = "sd15-coreml-split-einsum"
-    private let components = ["TextEncoder.mlmodelc", "UnetChunk1.mlmodelc", "UnetChunk2.mlmodelc", "VAEDecoder.mlmodelc", "VAEEncoder.mlmodelc"]
-    private let sha256ForRegularFiles: [String: String] = [
-        "split_einsum/compiled/TextEncoder.mlmodelc/metadata.json": "02bf81097decbb29a0074994805e80f6d9dbaf08a1ce5af0c15fdafaebd6cbd2",
-        "split_einsum/compiled/UnetChunk1.mlmodelc/metadata.json": "41d530a1b18159379af6cea33efba995d8425dd8670f967741359f54e90d398c",
-        "split_einsum/compiled/UnetChunk2.mlmodelc/metadata.json": "e495166c203e1d826023b6843728e7dca749cbb6b889fd67c8b12bd1b1b43035",
-        "split_einsum/compiled/VAEDecoder.mlmodelc/metadata.json": "ad3a7aefd4f5bb7c44314bac788c4821c690826a03a9f01070ff6224cd13cc11",
-        "split_einsum/compiled/VAEEncoder.mlmodelc/metadata.json": "4dc95d9acbc31594c22408c9c56d9a443c3f27c705fb207581c844162904ec4b",
-        "split_einsum/compiled/merges.txt": "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85",
-        "split_einsum/compiled/vocab.json": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363"
-    ]
+    private let repo = "LocalMuseAI/coreml-dreamshaper-xl-lightning-6bit-v2"
+    private let revision = "f455dd090821ee8419a502343c5644f822f104d0"
+    private let modelID = "dreamshaper-xl-lightning-6bit"
+    private let legacyModelID = "sd15-coreml-split-einsum"
+    private let legacyRevision = "c63580e549bc0ca6c27381d0640c1eb1b68b00b1"
+    private let components = ["TextEncoder.mlmodelc", "TextEncoder2.mlmodelc", "UnetChunk1.mlmodelc", "UnetChunk2.mlmodelc", "VAEDecoder.mlmodelc", "VAEEncoder.mlmodelc"]
     private let lock = NSLock()
     private var operations: [String: Task<Void, Never>] = [:]
     private var cancellation: [String: ImageCancellation] = [:]
@@ -516,8 +514,8 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         let free = (fs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         let download = BackgroundModelDownloads.shared.snapshot()
         call.resolve(["modelId": modelID, "installed": installed, "availableStorageBytes": free,
-                      "downloadBytes": 2_136_308_629, "minimumIOS": "16.2",
-                      "license": "CreativeML Open RAIL-M", "licenseURL": "https://huggingface.co/spaces/CompVis/stable-diffusion-license",
+                      "downloadBytes": 3_280_000_000, "minimumIOS": "16.2",
+                      "license": "CreativeML Open RAIL++-M", "licenseURL": "https://huggingface.co/LocalMuseAI/coreml-dreamshaper-xl-lightning-6bit-v2/blob/f455dd090821ee8419a502343c5644f822f104d0/LICENSE.md",
                       "offlineInference": installed, "imageToImage": false,
                       "downloadStatus": download.status, "downloadedBytes": download.downloaded, "totalBytes": download.total,
                       "downloadPercent": download.total > 0 ? Int(Double(download.downloaded) / Double(download.total) * 100) : 0,
@@ -527,6 +525,10 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc public func installModel(_ call: CAPPluginCall) {
         guard call.getBool("acceptModelLicense") == true else {
             call.reject("Review and accept the Stable Diffusion model license before downloading.", "MODEL_LICENSE_REQUIRED")
+            return
+        }
+        guard ProcessInfo.processInfo.physicalMemory >= 8_000_000_000 else {
+            call.reject("SDXL-Lightning requires an iPhone with at least 8 GB of memory. This device is not supported by the local model.", "UNSUPPORTED_DEVICE_MEMORY")
             return
         }
         let token = "model-install"
@@ -608,7 +610,11 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let temporary = call.getBool("temporary") ?? false
         let negative = call.getString("negativePrompt") ?? ""
-        guard modelIsInstalled() else { call.reject("Install the Stable Diffusion 1.5 model before generating images.", "MODEL_NOT_INSTALLED"); return }
+        guard modelIsInstalled() else { call.reject("Install the SDXL-Lightning model in JARVIS Settings before generating images.", "MODEL_NOT_INSTALLED"); return }
+        guard ProcessInfo.processInfo.physicalMemory >= 8_000_000_000 else {
+            call.reject("SDXL-Lightning requires an iPhone with at least 8 GB of memory. This device is not supported by the installed local model.", "UNSUPPORTED_DEVICE_MEMORY")
+            return
+        }
         let availableMemory = os_proc_available_memory()
         guard availableMemory > 2_750_000_000 else {
             call.reject("Image generation needs more available memory. Close other apps and try again.", "INSUFFICIENT_MEMORY")
@@ -653,9 +659,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         let startedAt = ProcessInfo.processInfo.systemUptime
         let config = MLModelConfiguration()
         config.computeUnits = .cpuAndNeuralEngine
-        // SafetyChecker is a separate ~608 MB optional asset and is not part of this
-        // pinned 27-file install set. Do not imply that a safety check ran.
-        let pipeline = try StableDiffusionPipeline(resourcesAt: modelDirectory, controlNet: [], configuration: config, disableSafety: true, reduceMemory: true)
+        let pipeline = try StableDiffusionXLPipeline(resourcesAt: modelDirectory, configuration: config)
         defer { pipeline.unloadResources() }
         try pipeline.loadResources()
         var settings = StableDiffusionPipeline.Configuration(prompt: prompt)
@@ -664,10 +668,11 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         settings.schedulerType = .dpmSolverMultistepScheduler
         settings.seed = seed
         settings.negativePrompt = negative
-        let stepCount = mode == "fast" ? 12 : (mode == "quality" ? 30 : 20)
+        // This Lightning checkpoint was distilled for four steps and CFG 2.0.
+        // Running it with the old SD 1.5 step counts/guidance reduces quality.
+        let stepCount = 4
         settings.stepCount = stepCount
-        settings.guidanceScale = mode == "fast" ? 6.5 : 7.5
-        settings.disableSafety = true
+        settings.guidanceScale = 2.0
         let images = try pipeline.generateImages(configuration: settings) { progress in
             if cancellation.isCancelled { return false }
             let step = progress.step + 1
@@ -748,7 +753,15 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
             try FileManager.default.createDirectory(at: modelDirectory.deletingLastPathComponent(), withIntermediateDirectories: true)
             let previous = supportDirectory.appendingPathComponent("Models/.\(modelID)-previous-\(UUID().uuidString)")
             if FileManager.default.fileExists(atPath: modelDirectory.path) { try FileManager.default.moveItem(at: modelDirectory, to: previous) }
-            do { try FileManager.default.moveItem(at: staging, to: modelDirectory); try? FileManager.default.removeItem(at: previous) }
+            do {
+                try FileManager.default.moveItem(at: staging, to: modelDirectory)
+                try? FileManager.default.removeItem(at: previous)
+                let legacyDirectory = supportDirectory.appendingPathComponent("Models/\(legacyModelID)", isDirectory: true)
+                let legacyMarker = legacyDirectory.appendingPathComponent(".jarvis-verified")
+                if let marker = try? String(contentsOf: legacyMarker, encoding: .utf8), marker == legacyRevision {
+                    try? FileManager.default.removeItem(at: legacyDirectory)
+                }
+            }
             catch { if FileManager.default.fileExists(atPath: previous.path) { try? FileManager.default.moveItem(at: previous, to: modelDirectory) }; throw error }
             downloads.clearInstalledState()
             return total
@@ -780,41 +793,43 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         guard os_proc_available_memory() > 2_750_000_000 else {
             throw NSError(domain: "JarvisLocalImage", code: 12, userInfo: [NSLocalizedDescriptionKey: "The model was downloaded and verified, but the iPhone needs more free memory to initialize it. Close other apps and retry model setup."])
         }
+        guard ProcessInfo.processInfo.physicalMemory >= 8_000_000_000 else {
+            throw NSError(domain: "JarvisLocalImage", code: 14, userInfo: [NSLocalizedDescriptionKey: "SDXL-Lightning needs an iPhone with at least 8 GB of memory."])
+        }
         let configuration = MLModelConfiguration()
         configuration.computeUnits = .cpuAndNeuralEngine
-        let pipeline = try StableDiffusionPipeline(resourcesAt: directory, controlNet: [], configuration: configuration, disableSafety: true, reduceMemory: true)
+        let pipeline = try StableDiffusionXLPipeline(resourcesAt: directory, configuration: configuration)
         defer { pipeline.unloadResources() }
         try pipeline.loadResources()
     }
 
     private func fetchManifest() async throws -> [ModelFile] {
-        var all: [HubItem] = []
-        let prefixes = components.map { "split_einsum/compiled/\($0)" } + ["split_einsum/compiled"]
-        for prefix in prefixes {
-            var c = URLComponents(string: "https://huggingface.co/api/models/\(repo)/tree/\(revision)/\(prefix)")!
-            c.queryItems = [URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "expand", value: "true"), URLQueryItem(name: "limit", value: "100")]
-            let (data, response) = try await URLSession.shared.data(from: c.url!)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
-            all += (try? JSONDecoder().decode([HubItem].self, from: data)) ?? []
+        var c = URLComponents(string: "https://huggingface.co/api/models/\(repo)/tree/\(revision)")!
+        c.queryItems = [URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "expand", value: "true"), URLQueryItem(name: "limit", value: "100")]
+        let (data, response) = try await URLSession.shared.data(from: c.url!)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let all = try? JSONDecoder().decode([HubItem].self, from: data) else {
+            throw NSError(domain: "JarvisLocalImage", code: 8, userInfo: [NSLocalizedDescriptionKey: "The pinned SDXL-Lightning model manifest could not be loaded."])
         }
         let unique = Dictionary(all.filter { item in
-            item.type == "file" && (components.contains(where: { item.path.hasPrefix("split_einsum/compiled/\($0)/") }) || item.path == "split_einsum/compiled/vocab.json" || item.path == "split_einsum/compiled/merges.txt")
+            item.type == "file" && (components.contains(where: { item.path.hasPrefix("\($0)/") }) || item.path == "vocab.json" || item.path == "merges.txt")
         }.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         let expectedComponentsPresent = components.allSatisfy { component in
-            unique.values.filter { $0.path.hasPrefix("split_einsum/compiled/\(component)/") }.count == 5
+            unique.values.filter { $0.path.hasPrefix("\(component)/") }.count == 5
         }
-        guard unique.count == 27, expectedComponentsPresent,
-              unique["split_einsum/compiled/vocab.json"] != nil,
-              unique["split_einsum/compiled/merges.txt"] != nil else {
-            throw NSError(domain: "JarvisLocalImage", code: 8, userInfo: [NSLocalizedDescriptionKey: "The pinned model manifest is incomplete or has unexpected files (expected five files for each of five model components plus vocab.json and merges.txt; received \(unique.count))."])
+        guard unique.count == 32, expectedComponentsPresent,
+              unique["vocab.json"] != nil,
+              unique["merges.txt"] != nil else {
+            throw NSError(domain: "JarvisLocalImage", code: 8, userInfo: [NSLocalizedDescriptionKey: "The pinned SDXL-Lightning model manifest is incomplete or has unexpected files (expected five files for each of six model components plus vocab.json and merges.txt; received \(unique.count))."])
         }
         let files = unique.values.sorted { $0.path < $1.path }.map { item in
-            let relative = item.path.replacingOccurrences(of: "split_einsum/compiled/", with: "")
-            let digest = (item.lfs?.oid ?? self.sha256ForRegularFiles[item.path] ?? "").lowercased()
-            return ModelFile(source: item.path, destination: relative, size: item.size, sha256: digest)
+            // Hugging Face exposes the SHA-256 for LFS objects and Git's SHA-1
+            // blob id for small regular files. Both are verified below.
+            let digest = (item.lfs?.oid ?? item.oid).lowercased()
+            return ModelFile(source: item.path, destination: item.path, size: item.size, sha256: digest)
         }
-        guard files.allSatisfy({ $0.size > 0 && $0.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil }) else {
-            throw NSError(domain: "JarvisLocalImage", code: 10, userInfo: [NSLocalizedDescriptionKey: "The pinned model manifest contains a missing or invalid SHA-256 or file size. Installation stopped before any model file was accepted."])
+        guard files.allSatisfy({ $0.size > 0 && ($0.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil || $0.sha256.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil) }) else {
+            throw NSError(domain: "JarvisLocalImage", code: 10, userInfo: [NSLocalizedDescriptionKey: "The pinned model manifest contains a missing checksum or file size. Installation stopped before any model file was accepted."])
         }
         return files
     }
@@ -822,17 +837,29 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
     private func verify(_ url: URL, item: ModelFile) throws {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         guard (attributes[.size] as? NSNumber)?.int64Value == item.size else { throw NSError(domain: "JarvisLocalImage", code: 9, userInfo: [NSLocalizedDescriptionKey: "A downloaded model file had an unexpected size."]) }
-        guard item.sha256.count == 64 else { throw NSError(domain: "JarvisLocalImage", code: 10, userInfo: [NSLocalizedDescriptionKey: "The pinned model manifest has no SHA-256 for a required file."]) }
+        guard item.sha256.count == 64 || item.sha256.count == 40 else { throw NSError(domain: "JarvisLocalImage", code: 10, userInfo: [NSLocalizedDescriptionKey: "The pinned model manifest has no valid checksum for a required file."]) }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        var hasher = SHA256()
-        while true {
-            let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
-            if chunk.isEmpty { break }
-            hasher.update(data: chunk)
+        let actual: String
+        if item.sha256.count == 64 {
+            var hasher = SHA256()
+            while true {
+                let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
+                if chunk.isEmpty { break }
+                hasher.update(data: chunk)
+            }
+            actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        } else {
+            var hasher = Insecure.SHA1()
+            hasher.update(data: Data("blob \(item.size)\0".utf8))
+            while true {
+                let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
+                if chunk.isEmpty { break }
+                hasher.update(data: chunk)
+            }
+            actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         }
-        let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        guard actual == item.sha256 else { throw NSError(domain: "JarvisLocalImage", code: 11, userInfo: [NSLocalizedDescriptionKey: "A model file failed SHA-256 verification."]) }
+        guard actual == item.sha256 else { throw NSError(domain: "JarvisLocalImage", code: 11, userInfo: [NSLocalizedDescriptionKey: "A model file failed checksum verification."]) }
     }
 
     private func prepareOperation(_ id: String, token: UUID, cancellation cancelFlag: ImageCancellation) {

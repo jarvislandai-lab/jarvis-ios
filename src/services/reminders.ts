@@ -1,6 +1,8 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 
+export type PermissionStatus = { microphone:string; speech:string; notifications:string }
 type ReminderPlugin = {
+  permissionStatus():Promise<PermissionStatus>
   downloadAlerts(input:{enabled?:boolean}):Promise<{enabled:boolean}>
   taskCompleted(input:{id:string}):Promise<{submitted:boolean}>
   requestPermission(): Promise<{ granted: boolean }>
@@ -8,6 +10,10 @@ type ReminderPlugin = {
   cancel(input: { id: string }): Promise<{ cancelled: boolean }>
 }
 const NativeReminders = registerPlugin<ReminderPlugin>('JarvisNotifications')
+
+export function permissionStatus() {
+  return NativeReminders.permissionStatus()
+}
 
 export async function scheduleReminder(id: string, title: string, dueAt: string): Promise<'scheduled' | 'not-native' | 'no-time'> {
   if (!Capacitor.isNativePlatform()) return 'not-native'
@@ -21,7 +27,9 @@ export async function scheduleReminder(id: string, title: string, dueAt: string)
 }
 
 export async function cancelReminder(id: string) {
-  if (Capacitor.isNativePlatform()) await NativeReminders.cancel({ id })
+  if (Capacitor.isNativePlatform() && !(await NativeReminders.cancel({ id })).cancelled) {
+    throw new Error('iOS could not confirm cancellation.')
+  }
 }
 
 export async function requestNotifications(){
@@ -36,5 +44,5 @@ export async function downloadAlerts(enabled?:boolean){
 
 export async function notifyCompleted(id:string){
   if(!Capacitor.isNativePlatform())return
-  await NativeReminders.taskCompleted({id})
+  if (!(await NativeReminders.taskCompleted({id})).submitted) throw new Error('iOS did not accept the completion alert.')
 }

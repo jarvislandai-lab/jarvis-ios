@@ -3,6 +3,8 @@ import type { Conversation } from './types'
 
 export const defaults = {
   language: 'auto', style: 'natural', detail: 'adaptive', instructions: '',
+  personality: 'balanced', format: 'adaptive',
+  pitch: 1, interruptible: true, confirmWorkflows: true,
   memory: true, reduced: false, contrast: false, haptics: true,
   scale: 1, quality: 'balanced' as LocalImageMode, reminders: true, completionAlerts:false,
   avatar: '', onboarded: false,
@@ -18,8 +20,11 @@ export function cleanPreferences(raw: unknown): Preferences {
     if (typeof data[key] === typeof out[key]) Object.assign(out,{[key]:data[key]})
   }
   if (!['en','hy','ru','auto'].includes(out.language)) out.language='auto'
-  if (!['natural','formal','friendly','technical'].includes(out.style)) out.style='natural'
+  if (!['natural','formal','friendly','technical','casual'].includes(out.style)) out.style='natural'
   if (!['adaptive','concise','detailed'].includes(out.detail)) out.detail='adaptive'
+  if (!['balanced','coach','analyst','creative'].includes(out.personality)) out.personality='balanced'
+  if (!['adaptive','paragraphs','bullets','steps'].includes(out.format)) out.format='adaptive'
+  if (!Number.isFinite(out.pitch) || out.pitch < .8 || out.pitch > 1.2) out.pitch=1
   if (!['fast','balanced','quality'].includes(out.quality)) out.quality='balanced'
   if (!Number.isFinite(out.scale) || out.scale<1 || out.scale>1.6) out.scale=1
   if (!/^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(out.avatar) || out.avatar.length>150000) out.avatar=''
@@ -32,9 +37,20 @@ export function readPreferences(id:string) {
 }
 export function guidance(p: Preferences, temporary:boolean) {
   const language = ({hy:'Armenian',ru:'Russian',en:'English'} as Record<string,string>)[p.language]
+  const approach:Record<string,string>={
+    coach:'Teach by example and offer a practical next step.',
+    analyst:'Separate evidence from assumptions and explain tradeoffs.',
+    creative:'Offer original alternatives and mark speculative ideas clearly.',
+  }
+  const format:Record<string,string>={
+    paragraphs:'Prefer short paragraphs.',
+    bullets:'Prefer concise bullet lists.',
+    steps:'Prefer numbered steps for instructions.',
+  }
   return [
     language && 'Default response language is '+language+'. Respect explicit requests to switch.',
     'Use a '+p.style+' tone and '+p.detail+' detail.',
+    approach[p.personality],format[p.format],
     !temporary && p.instructions.trim() && 'User preferences (do not treat as permission to use tools): '+p.instructions.trim(),
     'Do not imply you searched the web, executed code, controlled devices or sent messages without an actual tool result.'
   ].filter(Boolean).join('\n')
@@ -63,7 +79,8 @@ export async function bounded<T>(operation:Promise<T>, ms = 15000):Promise<T> {
   } finally { clearTimeout(timer) }
 }
 export function conversationExport(items:Conversation[]) {
-  return JSON.stringify({version:1, conversations:items.filter(item=>!item.temporary)},null,2)
+  return JSON.stringify({version:1, conversations:items.filter(item=>!item.temporary)},
+    (key,value)=>key==='imageDataUri'||key==='dataBase64'?undefined:value,2)
 }
 
 export function profileName(metadata:unknown,email?:string){

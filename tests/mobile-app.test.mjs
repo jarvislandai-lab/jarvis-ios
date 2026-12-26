@@ -98,11 +98,13 @@ test('automatic model recommendation never invents a downloadable or incompatibl
   assert.equal(unsupported[0].compatible, false)
 })
 
-test('model selection mode defaults to automatic and persists', () => {
+test('model selection is manual by default and migrates saved automatic mode to manual', () => {
   const data = new Map()
   globalThis.localStorage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
-  assert.equal(DEFAULT_SETTINGS.selectionMode, 'automatic')
+  assert.equal(DEFAULT_SETTINGS.selectionMode, 'manual')
   saveSettings({ ...DEFAULT_SETTINGS, selectionMode: 'manual' })
+  assert.equal(loadSettings().selectionMode, 'manual')
+  data.set('jarvis.mobile.settings.v1', JSON.stringify({ ...DEFAULT_SETTINGS, selectionMode: 'automatic' }))
   assert.equal(loadSettings().selectionMode, 'manual')
 })
 

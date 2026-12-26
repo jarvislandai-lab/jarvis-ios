@@ -9,7 +9,7 @@ const appPath = new URL('../src/IOSApp.tsx', import.meta.url)
 const providerPath = new URL('../src/services/provider.ts', import.meta.url)
 const videoPath = new URL('../ios/App/App/JarvisVideoPlugin.swift', import.meta.url)
 
-test('native local image engine is target-registered and uses Apple Core ML StableDiffusion', async () => {
+test('native local image engine is target-registered and uses Apple Core ML SDXL', async () => {
   const [native, project, bridge] = await Promise.all([readFile(nativePath, 'utf8'), readFile(projectPath, 'utf8'), readFile(bridgePath, 'utf8')])
   assert.match(project, /https:\/\/github\.com\/apple\/ml-stable-diffusion/)
   assert.match(project, /kind = exactVersion;\s*version = 1\.1\.1/)
@@ -18,27 +18,26 @@ test('native local image engine is target-registered and uses Apple Core ML Stab
   assert.match(project, /IPHONEOS_DEPLOYMENT_TARGET = 16\.2/)
   assert.match(bridge, /registerPluginInstance\(LocalImageGenerationPlugin\(\)\)/)
   assert.match(native, /import StableDiffusion/)
-  assert.match(native, /StableDiffusionPipeline\(resourcesAt: modelDirectory/)
-  assert.match(native, /resourcesAt: modelDirectory, controlNet: \[\], configuration:/)
-  assert.match(native, /resourcesAt: directory, controlNet: \[\], configuration:/)
+  assert.match(native, /StableDiffusionXLPipeline\(resourcesAt: modelDirectory/)
+  assert.match(native, /StableDiffusionXLPipeline\(resourcesAt: directory, configuration:/)
   assert.match(native, /generateImages\(configuration: settings\)/)
   assert.match(native, /\.cpuAndNeuralEngine/)
-  assert.match(native, /reduceMemory: true/)
 })
 
-test('model install is on demand, pinned, size checked, SHA-256 verified and atomically persisted', async () => {
+test('model install is on demand, pinned, size checked, checksums verified and atomically persisted', async () => {
   const native = await readFile(nativePath, 'utf8')
-  assert.match(native, /c63580e549bc0ca6c27381d0640c1eb1b68b00b1/)
-  assert.match(native, /apple\/coreml-stable-diffusion-v1-5/)
+  assert.match(native, /f455dd090821ee8419a502343c5644f822f104d0/)
+  assert.match(native, /LocalMuseAI\/coreml-dreamshaper-xl-lightning-6bit-v2/)
   assert.match(native, /URLQueryItem\(name: "limit", value: "100"\)/)
-  assert.match(native, /2_136_308_629/)
+  assert.match(native, /3_280_000_000/)
   assert.match(native, /acceptModelLicense/)
   assert.match(native, /SHA256\(\)/)
+  assert.match(native, /Insecure\.SHA1\(\)/)
   assert.match(native, /hasher\.update\(data: chunk\)/)
   assert.match(native, /actual == item\.sha256/)
-  assert.match(native, /unique\.count == 27, expectedComponentsPresent/)
-  assert.match(native, /five files for each of five model components/)
-  assert.match(native, /item\.lfs\?\.oid \?\? self\.sha256ForRegularFiles\[item\.path\]/)
+  assert.match(native, /unique\.count == 32, expectedComponentsPresent/)
+  assert.match(native, /five files for each of six model components/)
+  assert.match(native, /item\.lfs\?\.oid \?\? item\.oid/)
   assert.match(native, /files\.allSatisfy\(\{ \$0\.size > 0/)
   assert.match(native, /item\.size/)
   assert.match(native, /Models\/\\\(modelID\)/)
@@ -48,6 +47,7 @@ test('model install is on demand, pinned, size checked, SHA-256 verified and ato
   assert.match(native, /JSONEncoder\(\)\.encode\(state\)\.write\(to: stateURL, options: \.atomic\)/)
   assert.match(native, /UnetChunk1\.mlmodelc/)
   assert.match(native, /UnetChunk2\.mlmodelc/)
+  assert.match(native, /TextEncoder2\.mlmodelc/)
   assert.match(native, /VAEEncoder\.mlmodelc/)
   assert.match(native, /vocab\.json/)
   assert.match(native, /merges\.txt/)
@@ -142,7 +142,8 @@ test('native inference has real cancellation, step progress, memory guard and ve
   assert.match(native, /saved\.starts\(with: Data\(\[0x89, 0x50, 0x4e, 0x47\]\)\)/)
   assert.match(native, /if !temporary \{[\s\S]*temporaryDirectory[\s\S]*defer \{ try\? FileManager.default.removeItem\(at: destination\)/)
   assert.match(native, /pipeline\.unloadResources\(\)/)
-  assert.match(native, /disableSafety: true/)
+  assert.match(native, /StableDiffusionXLPipeline/)
+  assert.match(native, /physicalMemory >= 8_000_000_000/)
 })
 
 test('chat uses native generation for the default on-device provider and keeps Gemini explicit', async () => {
@@ -151,6 +152,7 @@ test('chat uses native generation for the default on-device provider and keeps G
   assert.match(app, /const useGemini = requestedImageProvider === 'gemini'/)
   assert.match(app, /Local image-to-image editing is not available yet/)
   assert.match(app, /generateImageForConversation\(/)
+  assert.match(app, /image\.model === 'dreamshaper-xl-lightning-6bit' \|\| image\.model === 'sd15-coreml-split-einsum' \? 'local' : 'gemini'/)
   assert.match(provider, /registerPlugin<NativeLocalImage>\('LocalImageGeneration'\)/)
   assert.match(provider, /cancelLocalImage/)
   assert.match(provider, /localImageModelStatus/)
@@ -169,22 +171,22 @@ test('chat composer exposes image studio with local default and explicit Gemini 
   assert.match(app, /const useGemini = requestedImageProvider === 'gemini'/)
 })
 
-test('preset choices reach native inference without downscaling', async () => {
+test('SDXL-Lightning uses its four-step profile and preserves seed and prompt controls', async () => {
   const [home, app, provider, native] = await Promise.all([
     readFile(new URL('../src/screens/HomeScreen.tsx', import.meta.url), 'utf8'),
     readFile(appPath, 'utf8'),
     readFile(providerPath, 'utf8'),
     readFile(nativePath, 'utf8')
   ])
-  const {presets, validSeed} = await import('../src/services/local-image-prompt.ts')
-  assert.deepEqual(Object.keys(presets), ['fast','balanced','quality'])
+  const {validSeed} = await import('../src/services/local-image-prompt.ts')
   for (const seed of ['', '0', '4294967295']) assert.ok(validSeed(seed))
   for (const seed of ['-1','4294967296','1.25','2e3']) assert.equal(validSeed(seed),false)
-  assert.match(home, /Object.entries\(presets\)/)
+  assert.match(home, /Fast SDXL Lightning profile: 4 inference steps at 1024/)
   assert.match(app, /requestedImageMode: LocalImageMode = prefs.quality/)
   assert.match(app, /mode: requestedImageMode/)
   assert.match(provider, /seed: input.seed, negativePrompt: input.negativePrompt/)
-  assert.match(native, /mode == "fast" \? 12 : \(mode == "quality" \? 30 : 20\)/)
+  assert.match(native, /let stepCount = 4/)
+  assert.match(native, /settings\.guidanceScale = 2\.0/)
   assert.match(native, /settings.schedulerType = .dpmSolverMultistepScheduler/)
   assert.match(native, /UIImage\(cgImage: image\).pngData\(\)/)
   assert.doesNotMatch(native, /maximumOutputDimension|jpegData/)
