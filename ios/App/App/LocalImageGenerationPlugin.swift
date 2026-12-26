@@ -22,6 +22,41 @@ private struct ModelFile: Sendable, Codable, Equatable {
     let sha256: String
 }
 
+private func verifyModelFile(_ url: URL, item: ModelFile) throws {
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    let actualSize = (attributes[.size] as? NSNumber)?.int64Value ?? -1
+    guard actualSize == item.size else {
+        throw NSError(domain: "JarvisLocalImage", code: 9, userInfo: [NSLocalizedDescriptionKey: "Downloaded \(item.source) has \(actualSize) bytes; expected \(item.size)."])
+    }
+    guard item.sha256.count == 64 || item.sha256.count == 40 else {
+        throw NSError(domain: "JarvisLocalImage", code: 10, userInfo: [NSLocalizedDescriptionKey: "The pinned checksum is invalid for \(item.source)."])
+    }
+    let handle = try FileHandle(forReadingFrom: url)
+    defer { try? handle.close() }
+    let actual: String
+    if item.sha256.count == 64 {
+        var hasher = SHA256()
+        while true {
+            let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    } else {
+        var hasher = Insecure.SHA1()
+        hasher.update(data: Data("blob \(item.size)\0".utf8))
+        while true {
+            let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+    guard actual == item.sha256 else {
+        throw NSError(domain: "JarvisLocalImage", code: 11, userInfo: [NSLocalizedDescriptionKey: "Downloaded \(item.source) failed checksum verification."])
+    }
+}
+
 private struct PersistedModelInstall: Codable {
     let revision: String
     let files: [ModelFile]
@@ -416,23 +451,7 @@ final class BackgroundModelDownloads: NSObject, URLSessionDownloadDelegate, @unc
         if let next { createAndStartTask(for: next, revision: revision, cancellation: nil) }
     }
 
-    private func verifyDownloadedFile(_ url: URL, item: ModelFile) throws {
-        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-        guard (attributes[.size] as? NSNumber)?.int64Value == item.size, item.sha256.count == 64,
-              item.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else {
-            throw NSError(domain: "JarvisLocalImage", code: 9, userInfo: [NSLocalizedDescriptionKey: "A downloaded model file had an invalid expected size or SHA-256."])
-        }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while true {
-            let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
-            if chunk.isEmpty { break }
-            hasher.update(data: chunk)
-        }
-        let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        guard actual == item.sha256 else { throw NSError(domain: "JarvisLocalImage", code: 11, userInfo: [NSLocalizedDescriptionKey: "A model file failed SHA-256 verification."]) }
-    }
+    private func verifyDownloadedFile(_ url: URL, item: ModelFile) throws { try verifyModelFile(url, item: item) }
 
     private func markInterrupted(_ source: String) {
         withLock {
@@ -842,33 +861,7 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         return files
     }
 
-    private func verify(_ url: URL, item: ModelFile) throws {
-        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-        guard (attributes[.size] as? NSNumber)?.int64Value == item.size else { throw NSError(domain: "JarvisLocalImage", code: 9, userInfo: [NSLocalizedDescriptionKey: "A downloaded model file had an unexpected size."]) }
-        guard item.sha256.count == 64 || item.sha256.count == 40 else { throw NSError(domain: "JarvisLocalImage", code: 10, userInfo: [NSLocalizedDescriptionKey: "The pinned model manifest has no valid checksum for a required file."]) }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        let actual: String
-        if item.sha256.count == 64 {
-            var hasher = SHA256()
-            while true {
-                let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
-                if chunk.isEmpty { break }
-                hasher.update(data: chunk)
-            }
-            actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        } else {
-            var hasher = Insecure.SHA1()
-            hasher.update(data: Data("blob \(item.size)\0".utf8))
-            while true {
-                let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
-                if chunk.isEmpty { break }
-                hasher.update(data: chunk)
-            }
-            actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        }
-        guard actual == item.sha256 else { throw NSError(domain: "JarvisLocalImage", code: 11, userInfo: [NSLocalizedDescriptionKey: "A model file failed checksum verification."]) }
-    }
+    private func verify(_ url: URL, item: ModelFile) throws { try verifyModelFile(url, item: item) }
 
     private func prepareOperation(_ id: String, token: UUID, cancellation cancelFlag: ImageCancellation) {
         lock.lock()
