@@ -8,7 +8,7 @@ import { DOTS, type Conversation } from '../services/types'
 import type {AssistantTask} from '../services/assistant-data'
 import {recentImages,type GeneratedImage} from '../services/generated-images'
 
-type Props={removeAccount:(confirmation:string)=>Promise<void>;user:User; prefs:Preferences;change:Change;close:()=>void;updated:(user:User)=>void;quota:string;items:Conversation[];tasks:AssistantTask[];installed?:boolean;provider:string;ready:boolean;open:(item:Conversation)=>void;go:(route:'tasks'|'images'|'settings'|'integrations'|'phone')=>void;logout:()=>void}
+type Props={removeAccount:(confirmation:string)=>Promise<void>;user:User; prefs:Preferences;change:Change;close:()=>void;updated:(user:User)=>void;quota:string;items:Conversation[];tasks:AssistantTask[];installed?:boolean;provider:string;ready:boolean;open:(item:Conversation)=>void;go:(route:'tasks'|'images'|'settings'|'integrations'|'phone'|'dots')=>void;logout:()=>void}
 async function avatar(file:File){
   if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>8*1024*1024)throw new Error('Choose a JPEG, PNG or WebP up to 8 MB.')
   const bitmap=await createImageBitmap(file)
@@ -61,7 +61,7 @@ export function Dashboard({removeAccount,user,prefs,change,close,updated,quota,i
     <div className="metrics">
       <div><MessageSquare/><b>{items.length}</b>Loaded chats</div><button onClick={()=>go('images')}><Image/><b>{images}</b>Saved images</button>
       <button onClick={()=>go('tasks')}><ListChecks/><b>{tasks.length-completed}</b>Active tasks</button><button onClick={()=>go('tasks')}><CircleCheck/><b>{completed}</b>Completed</button>
-      <div><Boxes/><b>{DOTS.length}</b>Dots</div><div><Cpu/><b>{installed===undefined?'—':Number(installed)}</b>Image models</div>
+      <button onClick={()=>go('dots')} aria-label={`Open ${DOTS.length} JARVIS Dots`}><Boxes/><b>{DOTS.length}</b>Dots</button><button onClick={()=>go('settings')} aria-label="Open image model settings"><Cpu/><b>{installed===undefined?'—':Number(installed)}</b>Image models</button>
     </div>
     <section><h2>Usage</h2><p>{quota}</p><small>Billing, subscription plans and text usage are unavailable from this account service.</small></section>
     <section className="recent-activity"><h2>Recent conversations</h2>
