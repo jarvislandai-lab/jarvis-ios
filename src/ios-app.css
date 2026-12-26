@@ -259,3 +259,14 @@ body.jarvis-keyboard-open .mobile-nav{display:none}
 .image-library-heading{padding:8px 2px 16px}.image-library-heading h1{margin:6px 0;font-size:22px}.image-library-heading p{margin:0;color:#9ba7b4;font-size:12px}.image-library-grid{display:grid;grid-template-columns:1fr;gap:14px}.image-library-empty{min-height:42vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#a4b0be;text-align:center}.image-library-empty strong{color:#e5edf6}.image-library-empty span{font-size:11px}.image-library-empty .mobile-primary{margin-top:8px}.temporary-chat-note{padding:6px 9px;border:1px solid #465267;border-radius:9px;color:#b9c7d6;background:#141d28;font-size:9px;text-align:center}
 .auth-dialog,.auth-screen{font-family:system-ui,sans-serif}
 @media(prefers-reduced-motion:reduce){.jarvis-drawer-backdrop,.jarvis-drawer,.jarvis-account-menu,.auth-gate-mark span{animation:none!important;transition:none!important}}
+
+/* Keep the composer horizontal at narrow visual viewports and give the JARVIS orb more room. */
+#root .home.command-home .home-ask.command-composer{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;gap:4px;padding:8px 10px}
+#root .home.command-home .home-composer-top{grid-column:1;grid-row:2;display:flex;align-items:center;width:100%;min-width:0;gap:8px}
+#root .home.command-home .home-composer-top button{writing-mode:horizontal-tb;text-orientation:mixed;flex-shrink:0;white-space:nowrap}
+#root .home.command-home .home-composer-top .home-agent-select{width:auto;min-width:0;max-width:calc(100% - 84px)}
+#root .home.command-home .home-composer-top .home-tools-trigger{width:auto;min-width:72px;max-width:120px;display:flex;align-items:center;justify-content:center;gap:6px;padding-inline:12px}
+#root .home.command-home .home-composer-bottom{grid-column:1;grid-row:3;display:flex;width:100%;min-width:0;align-items:center;justify-content:space-between;gap:4px}
+#root .home-orb-wrap{width:min(60vw,244px);height:min(60vw,244px);margin:-4px auto -20px}
+@media(max-height:740px){#root .home-orb-wrap{width:min(51vw,204px);height:min(51vw,204px);margin:-3px auto -12px}}
+@media(max-width:350px){#root .home-orb-wrap{width:min(56vw,184px);height:min(56vw,184px)}#root .home.command-home .home-composer-top .home-tools-trigger{min-width:62px;padding-inline:8px}}
