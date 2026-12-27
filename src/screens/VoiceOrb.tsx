@@ -4,7 +4,7 @@ import type { Phase } from '../services/voice'
 export type OrbSignal = { level: number; pulse: number }
 type Look = { colors: [string, string, string]; speed: number; wobble: number; drops: number }
 const look = (colors: Look['colors'], speed: number, wobble: number, drops = 0): Look => ({ colors, speed, wobble, drops })
-const calm = look(['#2f7bff', '#38d5ff', '#5b4bff'], 0.45, 0.045)
+const calm = look(['#2f7bff', '#38d5ff', '#5b4bff'], 0.76, 0.066)
 const LOOKS: Record<Phase | 'idle', Look> = {
   idle: calm, starting: calm,
   listening: look(['#38d5ff', '#2f7bff', '#5b4bff'], 0.9, 0.055),
@@ -16,6 +16,13 @@ const LOOKS: Record<Phase | 'idle', Look> = {
 }
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
 const palette = new Map(Object.values(LOOKS).map(look=>[look,look.colors.map(rgb)]))
+
+// Each stop has its own rim, highlight and atmospheric tint.
+const cycle = [
+  calm.colors, ['#00bcd9', '#51ffdd', '#2469ff'],
+  ['#795aff', '#d297ff', '#4231e9'], ['#ed398c', '#ffab97', '#942bea'],
+  ['#0bafa6', '#85ffcd', '#0288e2']
+].map(stop => stop.map(rgb))
 
 export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signal?: MutableRefObject<OrbSignal>; size: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -31,7 +38,7 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
     g.scale(dpr, dpr)
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
     const c = size / 2, R = size * 0.32
-    let visible=true, listening=0, thinking=0
+    let visible=true, listening=0, thinking=0, elapsed=0, hue=0, ambient=0
     const first = LOOKS[phaseRef.current]
     const colors = first.colors.map(rgb)
     let { speed, wobble } = first, t = 0, level = 0, pulse = 0, last = 0, frame = 0
@@ -60,12 +67,14 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
       g.fillStyle = gradient; g.shadowColor = paint(i % 3, 0.9); g.shadowBlur = size * 0.045; g.fill()
     }
 
+    let timer = 0, disposed = false
     const draw = (now: number) => {
       const staticFrame = reduced.matches || document.documentElement.dataset.reduce === 'true'
-      if (document.hidden || !visible) return
-      if (!staticFrame) frame = requestAnimationFrame(draw)
-      const dt = Math.min((now - last) / 1000, 0.05)
-      if (!staticFrame && dt < .005) return
+      if (disposed || document.hidden || !visible) return
+      // One clock per canvas. In accessibility mode only the palette fades.
+      if (staticFrame) timer = window.setTimeout(() => { frame = requestAnimationFrame(draw) }, 125)
+      else frame = requestAnimationFrame(draw)
+      const dt = last ? Math.min(Math.max(0, now-last)/1000, .25) : 0
       last = now
       const state = phaseRef.current, target = LOOKS[state], still = staticFrame
       const mic = state === 'listening' ? signal?.current.level ?? 0 : 0
@@ -77,20 +86,39 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
       pulse *= Math.exp(-6*dt)
       speed += (target.speed-speed)*blend(4)
       wobble += (target.wobble-wobble)*blend(4)
-      palette.get(target)?.forEach((color,i)=>color.forEach((v,j)=>{colors[i][j]+=(v-colors[i][j])*blend(5)}))
-      if (!still) t += dt * speed * 1.4
-      const breath=still?0:Math.sin(t*.9)
+      const idle = state==='idle' || state==='starting'
+      const active = idle || state==='listening' || state==='thinking' || state==='speaking'
+      ambient += (Number(idle)-ambient)*blend(4)
+      hue = (hue + dt/(still ? 7 : 3)) % cycle.length
+      const index = Math.floor(hue)
+      const fraction = hue-index
+      const mix = fraction*fraction*(3-2*fraction)
+      const tint = idle ? 1 : active ? .42 : 0
+      const fade = blend(6)
+      palette.get(target)?.forEach((color,i)=>color.forEach((v,j)=>{
+        const start = cycle[index][i][j]
+        const end = cycle[(index+1)%cycle.length][i][j]
+        const tone = start+(end-start)*mix
+        colors[i][j] += (v+(tone-v)*tint-colors[i][j])*fade
+      }))
+      if (!still) {
+        t += dt * speed * 1.4
+        elapsed += dt
+      }
+      const breath = still ? 0 : Math.sin(elapsed*Math.PI/2 + .21*Math.sin(elapsed*.73))
       const energy=still?0:Math.min(1,level+pulse*(.65+.25*Math.sin(t*17)))
       const amount = still ? 0.01 : wobble * 0.6 + energy * 0.08
-      const radius = R * (1 + breath * .027 + listening*.045 + energy * 0.13)
+      // Change the visible sphere without moving the hit target or composer.
+      const expansion = breath*(.045+.135*ambient) + listening*.045 + energy*.13
+      const radius = R * (1 + Math.min(.19, expansion))
 
       g.clearRect(0, 0, size, size)
       g.globalCompositeOperation = 'source-over'; g.shadowBlur = 0
       const halo = g.createRadialGradient(c, c, radius * 0.6, c, c, c)
-      halo.addColorStop(0, paint(0, 0.32 + breath*.065 + energy * 0.25)); halo.addColorStop(.55,paint(2,.12-breath*.05)); halo.addColorStop(1, paint(0, 0))
+      halo.addColorStop(0, paint(0, 0.36 + breath*.13 + energy * 0.25)); halo.addColorStop(.55,paint(2,.15+breath*.07)); halo.addColorStop(1, paint(0, 0))
       g.fillStyle = halo; g.fillRect(0, 0, size, size)
       const body = g.createRadialGradient(c, c, 0, c, c, radius)
-      body.addColorStop(0, 'rgba(2,6,23,.96)'); body.addColorStop(0.7, 'rgba(5,14,52,.9)'); body.addColorStop(1, paint(0, 0.42))
+      body.addColorStop(0, 'rgba(2,6,23,.96)'); body.addColorStop(.55, 'rgba(5,14,52,.92)'); body.addColorStop(.83, paint(2,.33)); body.addColorStop(1, paint(0, 0.42))
       g.fillStyle = body; g.beginPath(); g.arc(c, c, radius, 0, Math.PI * 2); g.fill()
 
       // A restrained moving specular glint gives the dark core a glass-like depth.
@@ -111,6 +139,16 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
       spark.addColorStop(0,paint(1,.44+thinking*.55))
       spark.addColorStop(1,paint(2,0))
       g.fillStyle=spark;g.fillRect(x-radius*.36,y-radius*.36,radius*.72,radius*.72)
+      // Opposing arcs follow the breathing radius with a small phase lag.
+      if (!still && active) for (let i=0; i<2; i++) {
+        const angle = i ? -t*1.18 : t*.85
+        const orbit = radius*(1.08+.045*Math.sin(elapsed*1.6+i))
+        g.beginPath()
+        g.ellipse(c,c,orbit,orbit*(.7+.21*Math.sin(t*.6+i)),angle,0,Math.PI*1.38)
+        g.strokeStyle=paint(i+1,.48)
+        g.lineWidth=size*.003
+        g.stroke()
+      }
       // Thinking: comets circle the sphere so it is clear JARVIS is working.
       if (thinking>.01) {
         for (let i = 0; i < 2; i++) {
@@ -125,22 +163,42 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
       // Speaking: rings travel outward with each word.
       if (state === 'speaking' && !still) for (let i = 0; i < 3; i++) {
         const age = (t * 0.45 + i / 3) % 1
-        g.beginPath(); g.arc(c, c, radius * (1.05 + age * 0.6), 0, Math.PI * 2)
+        g.beginPath(); g.arc(c, c, radius*1.03 + age*(c-radius*1.03-2), 0, Math.PI * 2)
         g.strokeStyle = paint(i, (1 - age) * (0.18 + pulse * 0.4)); g.lineWidth = 1.5; g.shadowBlur = 0; g.stroke()
       }
     }
     frame = requestAnimationFrame(draw)
-    const restart=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
+    const cancel = () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+    const restart = () => {
+      cancel()
+      if (disposed || document.hidden || !visible) return
+      frame=requestAnimationFrame(draw)
+    }
     redraw.current=restart
     const visibility=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;restart()})
     visibility.observe(el)
     document.addEventListener('visibilitychange',restart)
+    window.addEventListener('pageshow',restart)
+    window.addEventListener('focus',restart)
     const observer=new MutationObserver(restart)
     observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-reduce']})
     const sizeObserver=new ResizeObserver(restart)
     sizeObserver.observe(el)
     reduced.addEventListener('change',restart)
-    return ()=>{visibility.disconnect();document.removeEventListener('visibilitychange',restart);observer.disconnect();sizeObserver.disconnect();reduced.removeEventListener('change',restart);cancelAnimationFrame(frame)}
+    return () => {
+      disposed=true
+      cancel()
+      visibility.disconnect()
+      observer.disconnect()
+      sizeObserver.disconnect()
+      document.removeEventListener('visibilitychange',restart)
+      window.removeEventListener('pageshow',restart)
+      window.removeEventListener('focus',restart)
+      reduced.removeEventListener('change',restart)
+    }
   }, [size,signal])
 
   return <canvas ref={canvas} className="voice-blob" style={{ width: size, height: size }} aria-hidden="true" />
