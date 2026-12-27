@@ -8,7 +8,13 @@ import { DOTS, type Conversation } from '../services/types'
 import type {AssistantTask} from '../services/assistant-data'
 import {recentImages,type GeneratedImage} from '../services/generated-images'
 
-type Props={removeAccount:(confirmation:string)=>Promise<void>;user:User; prefs:Preferences;change:Change;close:()=>void;updated:(user:User)=>void;quota:string;items:Conversation[];tasks:AssistantTask[];installed?:boolean;provider:string;ready:boolean;open:(item:Conversation)=>void;go:(route:'tasks'|'images'|'settings'|'integrations'|'phone'|'dots')=>void;logout:()=>void}
+type Locale='en'|'hy'|'ru'
+type Props={removeAccount:(confirmation:string)=>Promise<void>;user:User; prefs:Preferences;locale:Locale;change:Change;close:()=>void;updated:(user:User)=>void;quota:string;items:Conversation[];tasks:AssistantTask[];installed?:boolean;provider:string;ready:boolean;open:(item:Conversation)=>void;go:(route:'tasks'|'images'|'settings'|'integrations'|'phone'|'dots')=>void;logout:()=>void}
+const dashboardCopy={
+  en:{workspace:'My workspace',hello:'Hello',verified:'Verified',unverified:'Unverified',editProfile:'Edit my profile',loadedChats:'Loaded chats',savedImages:'Saved images',activeTasks:'Active tasks',completed:'Completed',dots:'Dots',imageModels:'Image models',usage:'Usage',billingUnavailable:'Billing, subscription plans and text usage are unavailable from this account service.',recentConversations:'Recent conversations',emptyConversations:'Your saved conversations will appear here.',recentImages:'Recent images',completedTasks:'Completed tasks',intelligenceDevices:'Intelligence and devices',automatic:'Automatic language',customInstructions:'Custom instructions enabled',noInstructions:'No custom instructions',ready:'Verified',notReady:'Not verified',connectedServices:'Connected services',phoneControl:'Phone Control',computerOffline:'Computer Control requires an authenticated Windows companion. No session is active.',natural:'Natural',formal:'Formal',friendly:'Friendly',casual:'Casual',technical:'Technical',adaptive:'Adaptive',concise:'Concise',detailed:'Detailed',memoryOn:'Memory on',memoryOff:'Memory off'},
+  hy:{workspace:'Իմ տարածքը',hello:'Բարև',verified:'Հաստատված է',unverified:'Հաստատված չէ',editProfile:'Խմբագրել պրոֆիլը',loadedChats:'Բեռնված զրույցներ',savedImages:'Պահված պատկերներ',activeTasks:'Ակտիվ առաջադրանքներ',completed:'Ավարտված',dots:'Օգնականներ',imageModels:'Պատկերի մոդելներ',usage:'Օգտագործում',billingUnavailable:'Հաշիվների և տեքստի օգտագործման տվյալները հասանելի չեն այս ծառայության միջոցով։',recentConversations:'Վերջին զրույցներ',emptyConversations:'Պահված զրույցները կհայտնվեն այստեղ։',recentImages:'Վերջին պատկերներ',completedTasks:'Ավարտված առաջադրանքներ',intelligenceDevices:'Օգնական և սարքեր',automatic:'Լեզուն ավտոմատ է',customInstructions:'Անհատական հրահանգները միացված են',noInstructions:'Անհատական հրահանգներ չկան',ready:'Հաստատված է',notReady:'Չի հաստատվել',connectedServices:'Միացված ծառայություններ',phoneControl:'Հեռախոսի կառավարում',computerOffline:'Համակարգչի կառավարումը պահանջում է նույնականացված Windows ուղեկից։ Ակտիվ կապ չկա։',natural:'Բնական',formal:'Պաշտոնական',friendly:'Ընկերական',casual:'Ազատ',technical:'Տեխնիկական',adaptive:'Հարմարվող',concise:'Հակիրճ',detailed:'Մանրամասն',memoryOn:'Հիշողությունը միացված է',memoryOff:'Հիշողությունը անջատված է'},
+  ru:{workspace:'Моё пространство',hello:'Здравствуйте',verified:'Подтверждён',unverified:'Не подтверждён',editProfile:'Изменить профиль',loadedChats:'Загруженные чаты',savedImages:'Сохранённые изображения',activeTasks:'Активные задачи',completed:'Завершено',dots:'Помощники',imageModels:'Модели изображений',usage:'Использование',billingUnavailable:'Данные об оплате, тарифах и текстовом использовании недоступны в этом сервисе аккаунта.',recentConversations:'Недавние чаты',emptyConversations:'Сохранённые чаты появятся здесь.',recentImages:'Недавние изображения',completedTasks:'Выполненные задачи',intelligenceDevices:'Помощник и устройства',automatic:'Автоматический язык',customInstructions:'Пользовательские инструкции включены',noInstructions:'Нет пользовательских инструкций',ready:'Проверено',notReady:'Не проверено',connectedServices:'Подключённые сервисы',phoneControl:'Управление телефоном',computerOffline:'Для управления компьютером нужен аутентифицированный Windows-компаньон. Активного подключения нет.',natural:'Естественный',formal:'Формальный',friendly:'Дружелюбный',casual:'Непринуждённый',technical:'Технический',adaptive:'Адаптивный',concise:'Кратко',detailed:'Подробно',memoryOn:'Память включена',memoryOff:'Память выключена'}
+} as const
 async function avatar(file:File){
   if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>8*1024*1024)throw new Error('Choose a JPEG, PNG or WebP up to 8 MB.')
   const bitmap=await createImageBitmap(file)
@@ -19,7 +25,9 @@ async function avatar(file:File){
     return canvas.toDataURL('image/jpeg',.86)
   }finally{bitmap.close()}
 }
-export function Dashboard({removeAccount,user,prefs,change,close,updated,quota,items,tasks,installed,provider,ready,open,go,logout}:Props){
+export function Dashboard({removeAccount,user,prefs,locale,change,close,updated,quota,items,tasks,installed,provider,ready,open,go,logout}:Props){
+  const text=dashboardCopy[locale]
+  const choice=(key:string)=>text[key as keyof typeof text]||key
   const dialog=useRef<HTMLDialogElement>(null)
   const editor=useRef<HTMLDetailsElement>(null)
   const [name,setName]=useState(profileName(user.user_metadata,user.email))
@@ -47,40 +55,40 @@ export function Dashboard({removeAccount,user,prefs,change,close,updated,quota,i
   }
   const done=tasks.filter(t=>t.completed).sort((a,b)=>(b.completedAt||0)-(a.completedAt||0))
   const completed=done.length
-  return <dialog className="profile-sheet" ref={dialog} onCancel={close} aria-label="Account dashboard">
-    <header><strong>My workspace</strong><button aria-label="Close dashboard" onClick={close}><X/></button></header>
+  return <dialog className="profile-sheet" ref={dialog} onCancel={close} aria-label={text.workspace}>
+    <header><strong>{text.workspace}</strong><button aria-label="Close dashboard" onClick={close}><X/></button></header>
     <div className="profile-title">{prefs.avatar?<img alt="Profile" src={prefs.avatar}/>:<UserRound size={40}/>}
-      <div><h1>Hello, {profileName(user.user_metadata,user.email)}</h1><p>{user.email} · {user.email_confirmed_at?'Verified':'Unverified'}</p></div>
+      <div><h1>{text.hello}, {profileName(user.user_metadata,user.email)}</h1><p>{user.email} · {user.email_confirmed_at?text.verified:text.unverified}</p></div>
     </div>
     <button className="jump-edit" onClick={()=>{
       if(!editor.current)return
       editor.current.open=true
       editor.current.querySelector('summary')?.focus()
       editor.current.scrollIntoView({block:'center'})
-    }}><Pencil size={16}/> Edit my profile</button>
+    }}><Pencil size={16}/> {text.editProfile}</button>
     <div className="metrics">
-      <div><MessageSquare/><b>{items.length}</b>Loaded chats</div><button onClick={()=>go('images')}><Image/><b>{images}</b>Saved images</button>
-      <button onClick={()=>go('tasks')}><ListChecks/><b>{tasks.length-completed}</b>Active tasks</button><button onClick={()=>go('tasks')}><CircleCheck/><b>{completed}</b>Completed</button>
-      <button onClick={()=>go('dots')} aria-label={`Open ${DOTS.length} JARVIS Dots`}><Boxes/><b>{DOTS.length}</b>Dots</button><button onClick={()=>go('settings')} aria-label="Open image model settings"><Cpu/><b>{installed===undefined?'—':Number(installed)}</b>Image models</button>
+      <div><MessageSquare/><b>{items.length}</b>{text.loadedChats}</div><button onClick={()=>go('images')}><Image/><b>{images}</b>{text.savedImages}</button>
+      <button onClick={()=>go('tasks')}><ListChecks/><b>{tasks.length-completed}</b>{text.activeTasks}</button><button onClick={()=>go('tasks')}><CircleCheck/><b>{completed}</b>{text.completed}</button>
+      <button onClick={()=>go('dots')} aria-label={`Open ${DOTS.length} JARVIS Dots`}><Boxes/><b>{DOTS.length}</b>{text.dots}</button><button onClick={()=>go('settings')} aria-label="Open image model settings"><Cpu/><b>{installed===undefined?'—':Number(installed)}</b>{text.imageModels}</button>
     </div>
-    <section><h2>Usage</h2><p>{quota}</p><small>Billing, subscription plans and text usage are unavailable from this account service.</small></section>
-    <section className="recent-activity"><h2>Recent conversations</h2>
+    <section><h2>{text.usage}</h2><p>{quota}</p><small>{text.billingUnavailable}</small></section>
+    <section className="recent-activity"><h2>{text.recentConversations}</h2>
       {items.slice(0,4).map(item=><button key={item.id} onClick={()=>open(item)}><MessageSquare size={16}/><span>{item.title}</span><ChevronRight size={16}/></button>)}
-      {!items.length&&<p>Your saved conversations will appear here.</p>}
+      {!items.length&&<p>{text.emptyConversations}</p>}
     </section>
-    {!!recent.length&&<section className="recent-activity"><h2>Recent images</h2>
+    {!!recent.length&&<section className="recent-activity"><h2>{text.recentImages}</h2>
       {recent.map(image=>{
         const source=items.find(item=>item.id===image.conversationId)
         return <button key={image.id} onClick={()=>source?open(source):go('images')}><img alt="" src={'data:'+image.mimeType+';base64,'+image.dataBase64} decoding="async"/><span>{image.prompt.slice(0,72)}</span><ChevronRight size={16}/></button>
       })}</section>}
-    {!!done.length&&<section className="recent-activity"><h2>Completed tasks</h2>
+    {!!done.length&&<section className="recent-activity"><h2>{text.completedTasks}</h2>
       {done.slice(0,3).map(task=><button key={task.id} onClick={()=>go('tasks')}><CircleCheck size={16}/><span>{task.title}</span><ChevronRight size={16}/></button>)}</section>}
-    <section><h2>Intelligence and devices</h2>
-      <p>{prefs.language==='auto'?'Automatic language':prefs.language.toUpperCase()} · {prefs.style} · {prefs.detail} detail · {prefs.instructions.trim()?'Custom instructions enabled':'No custom instructions'}</p>
-      <button onClick={()=>go('settings')}>{provider} · {ready?'Verified':'Not verified'} · Memory {prefs.memory?'on':'off'}</button>
-      <button onClick={()=>go('integrations')}>Connected services</button>
-      <button onClick={()=>go('phone')}>Phone Control</button>
-      <p>Computer Control requires an authenticated Windows companion. No session is active.</p>
+    <section><h2>{text.intelligenceDevices}</h2>
+      <p>{prefs.language==='auto'?text.automatic:prefs.language.toUpperCase()} · {choice(prefs.style)} · {choice(prefs.detail)} · {prefs.instructions.trim()?text.customInstructions:text.noInstructions}</p>
+      <button onClick={()=>go('settings')}>{provider} · {ready?text.ready:text.notReady} · {prefs.memory?text.memoryOn:text.memoryOff}</button>
+      <button onClick={()=>go('integrations')}>{text.connectedServices}</button>
+      <button onClick={()=>go('phone')}>{text.phoneControl}</button>
+      <p>{text.computerOffline}</p>
     </section>
     <fieldset disabled={busy}>
       <details ref={editor}><summary>Edit profile</summary>

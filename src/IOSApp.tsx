@@ -299,7 +299,7 @@ export function IOSApp() {
   const [cloudConfigured, setCloudConfigured] = useState<Record<CloudProviderId, boolean>>({ openai: false, gemini: false, claude: false, deepseek: false, grok: false })
   const [cloudVerified, setCloudVerified] = useState<CloudProviderId | null>(null)
   const [cloudModels, setCloudModels] = useState<Partial<Record<CloudProviderId, { id: string; name: string }[]>>>({})
-  const [localImageModel, setLocalImageModel] = useState<{ installed: boolean; availableStorageBytes: number; downloadBytes: number; license: string; licenseURL: string } | null>(null)
+  const [localImageModel, setLocalImageModel] = useState<{ installed: boolean; availableStorageBytes: number; availableMemoryBytes: number; physicalMemoryBytes: number; downloadBytes: number; license: string; licenseURL: string } | null>(null)
   const [localImageInstallProgress, setLocalImageInstallProgress] = useState<number | null>(null)
   const [cloudKeyDraft, setCloudKeyDraft] = useState('')
   const [cloudNotice, setCloudNotice] = useState('')
@@ -329,7 +329,15 @@ export function IOSApp() {
   useEffect(() => { void initializeProvider().catch(()=>setProviderStatus(old=>({...old,available:false,initializing:false,detail:"Apple Intelligence could not initialize."}))) }, [])
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return
-    void localImageModelStatus().then(setLocalImageModel).catch(() => setLocalImageModel(null))
+    let active = true
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return
+      void localImageModelStatus().then(value => { if (active) setLocalImageModel(value) }).catch(() => { if (active) setLocalImageModel(null) })
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => { active = false; window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh) }
   }, [])
   useEffect(() => {
     const Voice = registerPlugin<any>('JarvisVoice')
@@ -1391,6 +1399,7 @@ export function IOSApp() {
     } catch (cause) {
       setLocalImageInstallProgress(null)
       setError(cause instanceof Error ? cause.message : 'The local image model could not be installed.')
+      void localImageModelStatus().then(setLocalImageModel).catch(() => {})
     }
   }
 
@@ -1786,14 +1795,14 @@ export function IOSApp() {
     if(prefs.haptics && Capacitor.isNativePlatform() && (event.target as HTMLElement).closest('button:not(:disabled)'))
       void Haptics.impact({style:ImpactStyle.Light}).catch(()=>undefined)
   }}>
-    {showAuth && <Suspense fallback={<p role="status">Opening account...</p>}><Dashboard removeAccount={removeAccount} key={accountUser.id} user={accountUser} prefs={prefs} change={changePrefs} close={()=>setShowAuth(false)} updated={user=>{if(authIdentity.current===user.id)setAccountUser(user)}} quota={imageQuotaMessage} items={conversations} tasks={tasks} installed={localImageModel?.installed} provider={activeProviderName} ready={activeProviderReady} logout={()=>void signOutAccount()} open={item=>{setShowAuth(false);selectDrawerConversation(item)}} go={route=>{
+    {showAuth && <Suspense fallback={<p role="status">Opening account...</p>}><Dashboard removeAccount={removeAccount} key={accountUser.id} user={accountUser} prefs={prefs} locale={locale} change={changePrefs} close={()=>setShowAuth(false)} updated={user=>{if(authIdentity.current===user.id)setAccountUser(user)}} quota={imageQuotaMessage} items={conversations} tasks={tasks} installed={localImageModel?.installed} provider={activeProviderName} ready={activeProviderReady} logout={()=>void signOutAccount()} open={item=>{setShowAuth(false);selectDrawerConversation(item)}} go={route=>{
       setShowAuth(false)
       if(route==='tasks'){setAssistantStartPage('tasks');setTab('assistant')}
       else if(route==='images')selectDrawerRoute('images')
       else setTab(route)
     }}/></Suspense>}
     {drawerOpen && <NavigationDrawer accountId={accountUser.id} locale={locale} conversations={conversations} activeConversationId={conversation.id} displayName={profileName(accountUser.user_metadata,accountUser.email)} syncNotice={syncNotice} onClose={() => setDrawerOpen(false)} onNewChat={() => startNewChat()} onSelectConversation={selectDrawerConversation} onRoute={selectDrawerRoute} onSettings={() => { setTab('settings'); setDrawerOpen(false) }} onPin={toggleConversationPin} onRename={renameConversation} onDelete={item => { void deleteConversation(item) }} />}
-    {accountMenuOpen && <AccountMenu name={profileName(accountUser.user_metadata,accountUser.email)} email={accountUser.email || ''} usage={imageQuotaMessage} onClose={() => setAccountMenuOpen(false)} onManage={() => { setAccountMenuOpen(false); setShowAuth(true) }} onSettings={() => { setAccountMenuOpen(false); setTab('settings') }} onSignOut={() => { void signOutAccount() }} />}
+    {accountMenuOpen && <AccountMenu name={profileName(accountUser.user_metadata,accountUser.email)} email={accountUser.email || ''} usage={imageQuotaMessage} locale={locale} onClose={() => setAccountMenuOpen(false)} onManage={() => { setAccountMenuOpen(false); setShowAuth(true) }} onSettings={() => { setAccountMenuOpen(false); setTab('settings') }} onSignOut={() => { void signOutAccount() }} />}
     <input ref={cameraInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={event => { void addHomeImages(event.target.files); event.currentTarget.value = '' }} />
     <input ref={photoInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={event => { void addHomeImages(event.target.files); event.currentTarget.value = '' }} />
     <input ref={videoInputRef} hidden type="file" accept="video/mp4,video/quicktime,.mp4,.mov" multiple onChange={event => { void addVideoFiles(event.target.files); event.currentTarget.value = '' }} />
@@ -1923,6 +1932,8 @@ export function IOSApp() {
               <p>DreamShaper XL Lightning runs locally after its model files are installed. About 3.28 GB is downloaded on request. It requires an iPhone with at least 8 GB of memory.</p>
               <p>Model status · <strong>{localImageModel?.installed ? 'Installed' : Capacitor.isNativePlatform() ? 'Not installed' : 'Native iPhone required'}</strong></p>
               {localImageModel && <p>Available storage · {(localImageModel.availableStorageBytes / 1024 ** 3).toFixed(1)} GB</p>}
+              {localImageModel && <p>{locale === 'hy' ? 'Հասանելի հիշողություն հիմա' : locale === 'ru' ? 'Доступная сейчас память' : 'Memory available now'} · {(localImageModel.availableMemoryBytes / 1024 ** 3).toFixed(1)} GB of {(localImageModel.physicalMemoryBytes / 1024 ** 3).toFixed(1)} GB</p>}
+              {localImageModel && localImageModel.availableMemoryBytes < 2_750_000_000 && <p role="status">{locale === 'hy' ? 'Պատկերի ստեղծման համար պետք է մոտ 2.75 ԳԲ հասանելի հիշողություն։ Պահեստային տարածքն ու հիշողությունը տարբեր են։ Փակեք հիշողություն օգտագործող հավելվածները և վերադարձեք JARVIS․ ցուցանիշը կթարմացվի։' : locale === 'ru' ? 'Для создания изображения нужно около 2,75 ГБ доступной памяти. Свободное место и оперативная память — разные ресурсы. Закройте приложения, активно использующие память, и вернитесь в JARVIS: показатель обновится.' : 'Image generation needs about 2.75 GB of currently available memory. Free storage and memory are different. Close memory-heavy apps, return to JARVIS, and this status will refresh.'}</p>}
               {localImageInstallProgress === null ? localImageModel?.installed
                 ? <button onClick={() => { void removeLocalModel() }}>Remove downloaded image model</button>
                 : <button disabled={!Capacitor.isNativePlatform()} onClick={() => { void installLocalModel() }}>Review license and download model</button>

@@ -43,6 +43,8 @@ private func verifyModelFile(_ url: URL, item: ModelFile) throws {
         }
         actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
     } else {
+        // Regular files in the pinned Hub tree use Git blob SHA-1, which
+        // includes the canonical "blob <size>\\0" header before the bytes.
         var hasher = Insecure.SHA1()
         hasher.update(data: Data("blob \(item.size)\0".utf8))
         while true {
@@ -451,7 +453,9 @@ final class BackgroundModelDownloads: NSObject, URLSessionDownloadDelegate, @unc
         if let next { createAndStartTask(for: next, revision: revision, cancellation: nil) }
     }
 
-    private func verifyDownloadedFile(_ url: URL, item: ModelFile) throws { try verifyModelFile(url, item: item) }
+    private func verifyDownloadedFile(_ url: URL, item: ModelFile) throws {
+        try verifyModelFile(url, item: item)
+    }
 
     private func markInterrupted(_ source: String) {
         withLock {
@@ -533,6 +537,8 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         let free = (fs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         let download = BackgroundModelDownloads.shared.snapshot()
         call.resolve(["modelId": modelID, "installed": installed, "availableStorageBytes": free,
+                      "availableMemoryBytes": Int(clamping: os_proc_available_memory()),
+                      "physicalMemoryBytes": Int(clamping: ProcessInfo.processInfo.physicalMemory),
                       "downloadBytes": 3_280_000_000, "minimumIOS": "17.0",
                       "license": "CreativeML Open RAIL++-M", "licenseURL": "https://huggingface.co/LocalMuseAI/coreml-dreamshaper-xl-lightning-6bit-v2/blob/f455dd090821ee8419a502343c5644f822f104d0/LICENSE.md",
                       "offlineInference": installed, "imageToImage": false,
@@ -773,7 +779,9 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
                 catch { downloads.invalidateCompletedFile(item); throw error }
             }
             try checkInstallCancellation(cancellation)
-            try validateAndLoadModel(at: staging)
+            // File sizes and pinned digests have already been checked. Do not
+            // make installation depend on transient free RAM: iOS can reclaim
+            // memory later, and inference performs its own current-memory check.
             try checkInstallCancellation(cancellation)
             let marker = staging.appendingPathComponent(".jarvis-verified")
             try Data(revision.utf8).write(to: marker, options: .atomic)
@@ -815,21 +823,6 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    @available(iOS 17.0, *)
-    private func validateAndLoadModel(at directory: URL) throws {
-        guard os_proc_available_memory() > 2_750_000_000 else {
-            throw NSError(domain: "JarvisLocalImage", code: 12, userInfo: [NSLocalizedDescriptionKey: "The model was downloaded and verified, but the iPhone needs more free memory to initialize it. Close other apps and retry model setup."])
-        }
-        guard ProcessInfo.processInfo.physicalMemory >= 8_000_000_000 else {
-            throw NSError(domain: "JarvisLocalImage", code: 14, userInfo: [NSLocalizedDescriptionKey: "SDXL-Lightning needs an iPhone with at least 8 GB of memory."])
-        }
-        let configuration = MLModelConfiguration()
-        configuration.computeUnits = .cpuAndNeuralEngine
-        let pipeline = try StableDiffusionXLPipeline(resourcesAt: directory, configuration: configuration)
-        defer { pipeline.unloadResources() }
-        try pipeline.loadResources()
-    }
-
     private func fetchManifest() async throws -> [ModelFile] {
         var c = URLComponents(string: "https://huggingface.co/api/models/\(repo)/tree/\(revision)")!
         c.queryItems = [URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "expand", value: "true"), URLQueryItem(name: "limit", value: "100")]
@@ -861,7 +854,9 @@ public final class LocalImageGenerationPlugin: CAPPlugin, CAPBridgedPlugin {
         return files
     }
 
-    private func verify(_ url: URL, item: ModelFile) throws { try verifyModelFile(url, item: item) }
+    private func verify(_ url: URL, item: ModelFile) throws {
+        try verifyModelFile(url, item: item)
+    }
 
     private func prepareOperation(_ id: String, token: UUID, cancellation cancelFlag: ImageCancellation) {
         lock.lock()

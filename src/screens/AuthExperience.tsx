@@ -51,28 +51,28 @@ export function AuthExperience({ close, required=false, reset=false, initialErro
     if(page==='reset'){await updateAccount({password});setPassword('');setConfirm('');close();return}
     await recoverPassword(email);setNotice('If this address has an account, check your inbox for a reset link.')
   }
-  return <main className="identity">
+  return <main className="identity auth-experience" data-auth-page={page} aria-labelledby="auth-title">
     <section className="identity-card">
       <div className="identity-brand"><VoiceOrb size={66} phase={busy?'thinking':'idle'}/>JARVIS</div>
-      <h1>{login?l[15]:signup?l[12]:page==='verify'?'Verify your email':page==='reset'?'Choose a new password':'Reset your password'}</h1>
+      <h1 id="auth-title">{login?l[15]:signup?l[12]:page==='verify'?'Verify your email':page==='reset'?'Choose a new password':'Reset your password'}</h1>
       <p>{login?'Sign in to continue your conversations.':signup?'One account for your conversations and personal workspace.':page==='verify'?'Open the verification link Supabase sent to '+email+'.':page==='reset'?'Choose a unique password to finish recovery.':'Use the email address associated with your account.'}</p>
       {!authConfigured && <p role="alert">Account service unavailable. This build needs Supabase configuration.</p>}
-      <form key={page} aria-busy={busy} onSubmit={event=>{event.preventDefault();void run(submit)}}>
+      <form key={page} className="identity-form" aria-busy={busy} onSubmit={event=>{event.preventDefault();void run(submit)}}>
         <fieldset disabled={busy||!authConfigured}>
           {signup&&<label>Full name<input required maxLength={80} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>}
           {page!=='reset'&&page!=='verify'&&<label>{l[13]}<input required type="email" autoCapitalize="none" spellCheck={false} autoComplete={login?'username':'email'} value={email} onChange={e=>setEmail(e.target.value)}/></label>}
-          {(login||newPassword)&&<><label>{l[14]}<span className="secret"><input required minLength={newPassword?8:1} autoComplete={login?'current-password':'new-password'} type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" onClick={()=>setShow(!show)} aria-label={show?'Hide password':'Show password'}>{show?<EyeOff/>:<Eye/>}</button></span></label>
+          {(login||newPassword)&&<><label>{l[14]}<span className="secret"><input required minLength={newPassword?8:1} autoComplete={login?'current-password':'new-password'} type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)}/><button className="identity-password-toggle" type="button" onClick={()=>setShow(!show)} aria-label={show?'Hide password':'Show password'}>{show?<EyeOff/>:<Eye/>}</button></span></label>
           {newPassword&&<><meter aria-label="Password strength estimate" value={password.length<8?0:strength} min={0} max={4}/><small>Use at least 8 characters. Longer passwords are stronger.</small>
           <label>Confirm password<input required type={show?'text':'password'} autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>
           {confirm&&password!==confirm&&<small role="alert">Passwords do not match.</small>}</>}</>}
-          {login&&<button type="button" className="text-link" onClick={()=>go('recovery')}>Forgot password?</button>}
-          <button className="primary-action" type="submit">{busy?'Connecting…':login?l[11]:signup?l[12]:page==='verify'?'Resend verification email':page==='reset'?'Save password':'Send reset link'}</button>
+          {login&&<button type="button" className="text-link identity-link" onClick={()=>go('recovery')}>Forgot password?</button>}
+          <button className="primary-action identity-submit" type="submit">{busy?'Connecting…':login?l[11]:signup?l[12]:page==='verify'?'Resend verification email':page==='reset'?'Save password':'Send reset link'}</button>
         </fieldset>
       </form>
-      {error&&<p role="alert">{error}</p>}{notice&&<p role="status"><CheckCircle2 size={16}/> {notice}</p>}
-      {login&&authConfigured&&(['apple','google'] as const).filter(provider=>social.includes(provider)).map(provider=><button key={provider} disabled={busy} onClick={()=>void run(()=>signInWithProvider(provider))}>Continue with {provider==='apple'?'Apple':'Google'}</button>)}
-      {page!=='reset'&&<button disabled={busy} onClick={()=>go(login?'register':'login')}>{login?l[12]:<><ArrowLeft size={16}/> Back to sign in</>}</button>}
-      {(!required||reset)&&<button disabled={busy} onClick={close}>Cancel</button>}
+      {error&&<p className="identity-message identity-error" role="alert">{error}</p>}{notice&&<p className="identity-message identity-notice" role="status"><CheckCircle2 size={16}/> {notice}</p>}
+      {login&&authConfigured&&(['apple','google'] as const).filter(provider=>social.includes(provider)).map(provider=><button className="identity-social" key={provider} disabled={busy} onClick={()=>void run(()=>signInWithProvider(provider))}>Continue with {provider==='apple'?'Apple':'Google'}</button>)}
+      {page!=='reset'&&<button className="identity-secondary" disabled={busy} onClick={()=>go(login?'register':'login')}>{login?l[12]:<><ArrowLeft size={16}/> Back to sign in</>}</button>}
+      {(!required||reset)&&<button className="identity-cancel" disabled={busy} onClick={close}>Cancel</button>}
     </section>
   </main>
 }

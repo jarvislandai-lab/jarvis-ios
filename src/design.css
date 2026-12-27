@@ -19,10 +19,31 @@ html[data-appearance=light] {
   text-shadow:none;
 }
 #root :is(input:not([type=checkbox]),textarea,select) { font-size:var(--body-size)!important; min-width:0; max-width:100% }
-#root :is(button,input,textarea,select,summary):focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+#root :is(button,input,textarea,select,summary):focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+#root button:not(:disabled) {
+  cursor:pointer; -webkit-tap-highlight-color:transparent;
+  transition:transform 160ms cubic-bezier(.2,.75,.25,1),filter 160ms ease,background-color 160ms ease,border-color 160ms ease,box-shadow 160ms ease;
+}
+@media (hover:hover) {
+  #root button:not(:disabled):hover {
+    filter:brightness(1.045) saturate(1.035);
+    transform:translateY(-1px);
+    box-shadow:0 5px 14px color-mix(in srgb,var(--accent) 18%,transparent);
+  }
+}
 #root button svg { flex-shrink:0 }
 #root button:disabled { cursor:default }
-#root button:active:not(:disabled) { filter:brightness(.92) }
+#root button:active:not(:disabled) {
+  filter:brightness(.96);
+  transform:translateY(1px) scale(.985);
+  box-shadow:0 1px 4px color-mix(in srgb,var(--accent) 12%,transparent);
+}
+@media(prefers-reduced-motion:reduce) {
+  #root button:not(:disabled) { transition:none!important }
+  #root button:not(:disabled):is(:hover,:active) { transform:none }
+}
+html[data-reduce=true] #root button:not(:disabled) { transition:none!important }
+html[data-reduce=true] #root button:not(:disabled):is(:hover,:active) { transform:none }
 #root :is(.mobile-page,.mobile-header,.mobile-chat-page,.jarvis-drawer,.jarvis-account-menu,.voice-screen,.identity,.profile-sheet) {
   font:400 var(--body-size)/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Armenian",sans-serif;
   color:var(--ink); background:var(--base); overflow-wrap:anywhere;
@@ -227,6 +248,25 @@ html[data-reduce=true] *, html[data-reduce=true] *::before, html[data-reduce=tru
 #root .profile-sheet .jump-edit {margin:0 0 16px; color:var(--accent)}
 #root .profile-sheet .recent-activity button {display:flex; justify-content:flex-start; gap:10px; text-align:left; border:none; border-radius:0; padding:10px 0; border-top:1px solid var(--line); background:transparent}
 #root .profile-sheet .recent-activity button span {flex:1}
+
+/* Dashboard and drawer controls use a compact, touch-friendly layout on iPhone. */
+#root .drawer-more>nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+#root .drawer-more>nav button{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-width:0;min-height:58px;margin:0;padding:11px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,color-mix(in srgb,var(--tile) 92%,var(--accent) 8%),var(--tile));text-align:left;white-space:normal}
+#root .drawer-more>nav button svg{flex:0 0 19px;color:var(--accent)}
+#root .drawer-more>nav button:active{border-color:var(--accent)}
+#root .profile-sheet .metrics>*{min-width:0;min-height:106px;border:1px solid var(--line);background:linear-gradient(145deg,color-mix(in srgb,var(--tile) 92%,var(--accent) 8%),var(--tile));transition:transform .18s ease,border-color .18s ease,background-color .18s ease;animation:dashboardMetricIn .38s cubic-bezier(.2,.75,.25,1) both}
+#root .profile-sheet .metrics>*:nth-child(2){animation-delay:35ms}#root .profile-sheet .metrics>*:nth-child(3){animation-delay:70ms}#root .profile-sheet .metrics>*:nth-child(4){animation-delay:105ms}#root .profile-sheet .metrics>*:nth-child(5){animation-delay:140ms}#root .profile-sheet .metrics>*:nth-child(6){animation-delay:175ms}
+#root .profile-sheet .metrics>button:active{border-color:var(--accent)}
+#root :is(.jarvis-drawer,.jarvis-account-menu) :is(.jarvis-drawer-head button,.drawer-search button,.drawer-chat-more,.drawer-section-head button,.account-menu-user>button){width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px;border-radius:12px}
+#root .drawer-search{min-height:48px;height:auto}
+#root .profile-sheet .profile-title>div{min-width:0}
+#root .profile-sheet .profile-title h1{overflow-wrap:anywhere}
+#root .profile-sheet .profile-title p{overflow-wrap:anywhere}
+#root .profile-sheet .recent-activity button{min-width:0;gap:12px}
+#root .profile-sheet .recent-activity button img{width:52px;height:52px;flex:0 0 52px;object-fit:cover;border-radius:12px}
+@media(max-width:480px){#root .profile-sheet .metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#root .profile-sheet .metrics>*{min-height:100px;padding:12px}}
+@keyframes dashboardMetricIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){#root .profile-sheet .metrics>*{transition:none!important;animation:none!important}}
 .recent-activity img {width:48px; height:48px; object-fit:cover; border-radius:12px}
 #root .settings-result {position:sticky; bottom:0; padding:12px; border:1px solid var(--line); border-radius:14px; color:var(--ink); background:var(--panel); z-index:2}
 #root .library-pager {display:flex; align-items:center; justify-content:center; gap:14px}
@@ -276,6 +316,66 @@ html[data-large=true] #root :is(.preferences,.mobile-page,.identity-card) select
 @keyframes jarvis-settings-rise{from{opacity:0;transform:translate3d(0,12px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
 @keyframes jarvis-settings-ambient{from{transform:translate3d(-1%,0,0) scale(1)}to{transform:translate3d(1.5%,5px,0) scale(1.04)}}
 @media(prefers-reduced-motion:reduce){#root .settings-page:before{animation:none}#root .settings-page>*{animation:none!important;scroll-behavior:auto}#root .settings-page *{transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* Sign-in and sign-up share the existing Supabase flow, with a focused mobile layout. */
+#root .identity.auth-experience {
+  position:fixed; inset:0; z-index:220; overflow:auto; overscroll-behavior:contain;
+  isolation:isolate; padding:calc(22px + env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) calc(22px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
+  background:radial-gradient(ellipse at 50% 8%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 38%),linear-gradient(155deg,var(--base),color-mix(in srgb,var(--panel) 76%,var(--accent) 5%) 55%,var(--base));
+}
+#root .identity.auth-experience::before {
+  content:""; position:fixed; z-index:0; pointer-events:none; width:min(76vw,440px); aspect-ratio:1; left:50%; top:10%;
+  border-radius:50%; background:radial-gradient(circle,color-mix(in srgb,var(--accent) 13%,transparent),transparent 68%);
+  filter:blur(18px); transform:translate(-50%,0); animation:authAmbient 18s ease-in-out infinite alternate;
+}
+#root .identity.auth-experience .identity-card {
+  width:min(100%,430px); margin:auto; padding:clamp(22px,6vw,32px); border:1px solid color-mix(in srgb,var(--line) 75%,var(--accent));
+  position:relative; z-index:1; border-radius:26px; background:linear-gradient(145deg,color-mix(in srgb,var(--panel) 96%,var(--accent) 4%),var(--panel));
+  box-shadow:0 24px 70px color-mix(in srgb,#172646 22%,transparent),inset 0 1px color-mix(in srgb,var(--ink) 7%,transparent);
+  backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); animation:authCardIn .48s cubic-bezier(.2,.78,.24,1) both;
+}
+#root .identity.auth-experience .identity-brand { min-height:58px; align-items:center; gap:13px; color:var(--accent); font-size:14px; letter-spacing:.22em }
+#root .identity.auth-experience .identity-brand canvas { width:58px!important; height:58px!important }
+#root .identity.auth-experience h1 { margin:22px 0 8px; font-size:clamp(25px,7vw,32px); letter-spacing:-.035em; line-height:1.13 }
+#root .identity.auth-experience .identity-card>p { margin:0 0 20px; font-size:var(--body-size); line-height:1.55; color:var(--muted) }
+#root .identity.auth-experience .identity-form { animation:authFormIn .32s cubic-bezier(.2,.75,.25,1) both }
+#root .identity.auth-experience .identity-form fieldset { display:grid; gap:7px }
+#root .identity.auth-experience .identity-form label { margin:7px 0 3px; font-size:var(--caption); font-weight:600; color:var(--ink) }
+#root .identity.auth-experience .identity-form input:not([type=checkbox]) { min-height:52px; margin-top:8px; border-radius:14px; background:color-mix(in srgb,var(--tile) 82%,var(--base)); transition:border-color 180ms ease,box-shadow 180ms ease,background-color 180ms ease }
+#root .identity.auth-experience .identity-form input:not([type=checkbox]):focus { border-color:var(--accent); background:var(--tile); box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 16%,transparent) }
+#root .identity.auth-experience .identity-form input:disabled { opacity:.72 }
+#root .identity.auth-experience .identity-form .secret { margin-top:8px }
+#root .identity.auth-experience .identity-form .secret input { margin-top:0; padding-right:54px }
+#root .identity.auth-experience .identity-form .secret .identity-password-toggle { min-height:44px; height:44px; width:48px; margin:0; border-radius:11px; color:var(--muted); background:transparent }
+#root .identity.auth-experience .identity-form .identity-link { min-height:38px; padding:4px 0; color:var(--accent); font-size:var(--caption); font-weight:600 }
+#root .identity.auth-experience .identity-submit { min-height:52px; margin-top:10px; border-radius:15px; font-weight:650; letter-spacing:.005em }
+#root .identity.auth-experience .identity-form[aria-busy=true] .identity-submit { opacity:.86; cursor:progress }
+#root .identity.auth-experience .identity-form[aria-busy=true] .identity-submit::before { content:""; width:16px; height:16px; flex:0 0 16px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:authSubmitSpin .75s linear infinite }
+#root .identity.auth-experience .identity-message { display:flex; align-items:flex-start; gap:8px; margin:14px 0 0; padding:12px 13px; border:1px solid var(--line); border-radius:13px; font-size:var(--caption); line-height:1.5 }
+#root .identity.auth-experience .identity-error { color:var(--danger); border-color:color-mix(in srgb,var(--danger) 35%,var(--line)); background:color-mix(in srgb,var(--danger) 7%,var(--panel)) }
+#root .identity.auth-experience .identity-notice { color:var(--ink); border-color:color-mix(in srgb,#53c99a 35%,var(--line)); background:color-mix(in srgb,#53c99a 9%,var(--panel)) }
+#root .identity.auth-experience .identity-notice svg { flex:0 0 17px; color:#53c99a; margin-top:2px }
+#root .identity.auth-experience .identity-social { min-height:48px; margin-top:10px; border-radius:14px; background:var(--tile); color:var(--ink); font-weight:600 }
+#root .identity.auth-experience .identity-secondary { min-height:46px; margin-top:13px; border:1px solid var(--line); border-radius:14px; background:transparent; color:var(--accent); font-weight:600 }
+#root .identity.auth-experience .identity-cancel { min-height:42px; margin-top:5px; background:transparent; color:var(--muted); border:0 }
+#root .identity.auth-experience meter { height:8px; margin:3px 0 0; overflow:hidden; border-radius:10px; accent-color:var(--accent) }
+#root .identity.auth-experience .identity-form small { color:var(--muted); font-size:var(--caption); line-height:1.45 }
+@keyframes authCardIn { from { opacity:0; transform:translateY(14px) scale(.985) } to { opacity:1; transform:translateY(0) scale(1) } }
+@keyframes authFormIn { from { opacity:.72; transform:translateY(5px) } to { opacity:1; transform:translateY(0) } }
+@keyframes authAmbient { from { opacity:.5; transform:translate(-54%,0) scale(.92) } to { opacity:1; transform:translate(-46%,8px) scale(1.08) } }
+@keyframes authSubmitSpin { to { transform:rotate(360deg) } }
+@media(max-height:560px) {
+  #root .identity.auth-experience { padding-top:calc(10px + env(safe-area-inset-top)); padding-bottom:calc(10px + env(safe-area-inset-bottom)) }
+  #root .identity.auth-experience .identity-card { padding:18px; margin-block:10px }
+  #root .identity.auth-experience .identity-brand canvas { width:44px!important; height:44px!important }
+  #root .identity.auth-experience h1 { margin-top:12px }
+}
+@media(prefers-reduced-motion:reduce) {
+  #root .identity.auth-experience::before,#root .identity.auth-experience .identity-card,#root .identity.auth-experience .identity-form,#root .identity.auth-experience .identity-form[aria-busy=true] .identity-submit::before { animation:none!important }
+  #root .identity.auth-experience .identity-form input:not([type=checkbox]) { transition:none!important }
+}
+html[data-reduce=true] #root .identity.auth-experience::before,html[data-reduce=true] #root .identity.auth-experience .identity-card,html[data-reduce=true] #root .identity.auth-experience .identity-form,html[data-reduce=true] #root .identity.auth-experience .identity-form[aria-busy=true] .identity-submit::before { animation:none!important }
+html[data-reduce=true] #root .identity.auth-experience .identity-form input:not([type=checkbox]) { transition:none!important }
 /* Dashboard atmosphere and direct tool access */
 #root .command-home{position:relative;isolation:isolate;overflow:hidden;background:var(--base)}
 #root .command-home:before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 50% 14%,color-mix(in srgb,#5279ff 17%,transparent),transparent 42%),radial-gradient(ellipse at 8% 78%,color-mix(in srgb,#6d54c9 9%,transparent),transparent 38%);opacity:.9;transition:opacity .6s,filter .6s;animation:jarvis-home-drift 26s ease-in-out infinite alternate}
@@ -295,20 +395,3 @@ html[data-large=true] #root :is(.preferences,.mobile-page,.identity-card) select
 #root .presentation-editor-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}#root .presentation-editor-actions label{display:flex;align-items:center;gap:8px}
 #root .presentation-slide-editor{display:grid;gap:10px;max-height:48vh;overflow:auto}#root .presentation-slide-editor fieldset{display:grid;gap:9px;min-width:0;border:1px solid var(--line);border-radius:12px;padding:10px}#root .presentation-slide-editor label{display:grid;gap:5px;font-size:12px;color:var(--muted)}#root .presentation-slide-editor fieldset>div{display:flex;gap:8px}#root .presentation-slide-editor textarea{min-height:84px;resize:vertical}
 @media(prefers-reduced-motion:reduce){#root .presentation-card *{scroll-behavior:auto!important;transition:none!important}}
-
-/* Dashboard and drawer controls use a compact, touch-friendly layout on iPhone. */
-#root .drawer-more>nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
-#root .drawer-more>nav button{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-width:0;min-height:58px;margin:0;padding:11px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,color-mix(in srgb,var(--tile) 92%,var(--accent) 8%),var(--tile));text-align:left;white-space:normal}
-#root .drawer-more>nav button svg{flex:0 0 19px;color:var(--accent)}
-#root .drawer-more>nav button:active{transform:scale(.975);border-color:var(--accent)}
-#root .profile-sheet .metrics>*{min-width:0;min-height:106px;border:1px solid var(--line);background:linear-gradient(145deg,color-mix(in srgb,var(--tile) 92%,var(--accent) 8%),var(--tile));transition:transform .18s ease,border-color .18s ease,background-color .18s ease;animation:dashboardMetricIn .38s cubic-bezier(.2,.75,.25,1) both}
-#root .profile-sheet .metrics>*:nth-child(2){animation-delay:35ms}#root .profile-sheet .metrics>*:nth-child(3){animation-delay:70ms}#root .profile-sheet .metrics>*:nth-child(4){animation-delay:105ms}#root .profile-sheet .metrics>*:nth-child(5){animation-delay:140ms}#root .profile-sheet .metrics>*:nth-child(6){animation-delay:175ms}
-#root .profile-sheet .metrics>button:active{transform:scale(.975);border-color:var(--accent)}
-#root .profile-sheet .profile-title>div{min-width:0}
-#root .profile-sheet .profile-title h1{overflow-wrap:anywhere}
-#root .profile-sheet .profile-title p{overflow-wrap:anywhere}
-#root .profile-sheet .recent-activity button{min-width:0;gap:12px}
-#root .profile-sheet .recent-activity button img{width:52px;height:52px;flex:0 0 52px;object-fit:cover;border-radius:12px}
-@media(max-width:480px){#root .profile-sheet .metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#root .profile-sheet .metrics>*{min-height:100px;padding:12px}}
-@keyframes dashboardMetricIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-@media(prefers-reduced-motion:reduce){#root .profile-sheet .metrics>*{transition:none!important;animation:none!important}}

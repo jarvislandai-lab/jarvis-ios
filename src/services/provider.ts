@@ -24,7 +24,7 @@ type NativeCloud = {
 const NativeCloudPlugin = registerPlugin<NativeCloud>('CloudAI')
 type NativeLocalImageResult = { durationMs: number; seed: number; mode: LocalImageMode; negativePrompt: string; steps: number; imageId: string; mimeType: 'image/png'; dataBase64: string; model: string; createdAt: string; width: number; height: number }
 type NativeLocalImage = {
-  status(): Promise<{ modelId: string; installed: boolean; availableStorageBytes: number; downloadBytes: number; minimumIOS: string; license: string; licenseURL: string; offlineInference: boolean; imageToImage: boolean }>
+  status(): Promise<{ modelId: string; installed: boolean; availableStorageBytes: number; availableMemoryBytes: number; physicalMemoryBytes: number; downloadBytes: number; minimumIOS: string; license: string; licenseURL: string; offlineInference: boolean; imageToImage: boolean }>
   installModel(input: { acceptModelLicense: boolean }): Promise<{ installed: boolean; modelId: string; downloadedBytes: number }>
   deleteModel(): Promise<{ installed: boolean }>
   generate(input: { conversationId: string; prompt: string; mode: LocalImageMode;temporary?:boolean } & ImageOptions): Promise<NativeLocalImageResult>

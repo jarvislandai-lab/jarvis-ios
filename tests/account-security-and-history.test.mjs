@@ -36,6 +36,20 @@ test('login, signup, password reset, verification, account update, and local log
   assert.match(await readFile(new URL('../src/ios-app.css', import.meta.url), 'utf8'), /prefers-reduced-motion:reduce/)
 })
 
+test('authentication screens have accessible animated states and honor reduced motion without replacing Supabase actions', async () => {
+  const ui = await readFile(new URL('../src/screens/AuthExperience.tsx', import.meta.url), 'utf8')
+  const css = await readFile(new URL('../src/design.css', import.meta.url), 'utf8')
+  assert.match(ui, /className="identity auth-experience"/)
+  assert.match(ui, /aria-labelledby="auth-title"/)
+  assert.match(ui, /aria-busy=\{busy\}/)
+  assert.match(ui, /identity-message identity-error" role="alert"/)
+  assert.match(ui, /identity-message identity-notice" role="status"/)
+  assert.match(css, /#root \.identity\.auth-experience \.identity-card/)
+  assert.match(css, /authSubmitSpin/)
+  assert.match(css, /prefers-reduced-motion:reduce\)\s*\{\s*#root \.identity\.auth-experience/)
+  assert.match(css, /html\[data-reduce=true\] #root \.identity\.auth-experience/)
+})
+
 test('conversation rows are account-scoped with owner-checked reads, writes, deletion, and database RLS', async () => {
   const service = await readFile(new URL('../src/services/conversation-sync.ts', import.meta.url), 'utf8')
   const migration = await readFile(new URL('../supabase/migrations/202612260001_jarvis_conversations.sql', import.meta.url), 'utf8')

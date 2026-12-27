@@ -10,8 +10,10 @@
 .control-section[open]>summary>svg{transform:rotate(180deg)}
 .control-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border:1px solid rgba(146,188,255,.18);border-radius:13px;color:#a9c9ff;background:linear-gradient(145deg,rgba(95,140,214,.16),rgba(111,91,176,.1))}
 .control-body{display:grid;gap:12px;padding:0 15px 16px;color:var(--text,#edf2ff);animation:settings-reveal .22s ease both}
-.control-body>label,.settings-provider-detail>label{display:grid;gap:7px;color:var(--muted,#aab5c7);font-size:12px}
-.control-body select,.control-body input:not([type=checkbox]):not([type=range]),.control-body textarea{width:100%;min-height:42px;padding:10px 12px;border:1px solid rgba(151,179,220,.18);border-radius:12px;color:var(--text,#edf2ff);background:color-mix(in srgb,var(--surface,#202a39) 76%,#111a27 24%);font:inherit}
+#root .preferences .control-body>label,#root .preferences .settings-provider-detail>label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:0;min-width:0;color:var(--muted,#aab5c7);font-size:13px;line-height:1.4}
+#root .preferences .control-body select,#root .preferences .control-body input:not([type=checkbox]):not([type=range]),#root .preferences .control-body textarea{display:block;justify-content:initial;align-items:initial;width:100%;min-width:0;min-height:48px;margin:0;padding:11px 13px;border:1px solid rgba(151,179,220,.18);border-radius:13px;color:var(--text,#edf2ff);background:color-mix(in srgb,var(--surface,#202a39) 76%,#111a27 24%);font:inherit;font-size:max(16px,1em);line-height:1.35}
+#root .preferences .control-body :is(select,input,textarea,button):focus-visible{outline:2px solid color-mix(in srgb,var(--accent,#8cafff) 78%,white);outline-offset:2px}
+#root .preferences .control-section>summary:focus-visible{outline:2px solid color-mix(in srgb,var(--accent,#8cafff) 78%,white);outline-offset:-4px}
 .control-body textarea{resize:vertical}
 .control-body input[type=range]{width:100%;accent-color:#82baff}
 .control-body button,.settings-provider-list button{min-height:40px;padding:10px 12px;border:1px solid rgba(148,180,230,.19);border-radius:12px;color:var(--text,#edf2ff);background:rgba(113,144,194,.09);text-align:left;transition:transform .18s ease,background .18s ease,border-color .18s ease}
@@ -28,5 +30,13 @@
 .settings-provider-list button[aria-pressed=true]{border-color:rgba(118,198,183,.5);background:rgba(74,150,132,.12)}
 .settings-download-tools progress{width:100%;accent-color:#84baff}
 .settings-download-tools a{color:#9fc7ff;font-size:12px;text-decoration:none}
+.control-body button.settings-icon-row{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-height:46px}
+.settings-icon-row svg{flex:0 0 18px;color:var(--accent,#a9c9ff)}
+.control-body p.settings-availability-note{padding:11px 12px;border:1px solid color-mix(in srgb,var(--line,#34415b) 78%,transparent);border-radius:12px;background:color-mix(in srgb,var(--surface,#202a39) 86%,transparent);font-size:12px}
+.settings-about-row{display:flex;align-items:flex-start;gap:11px;padding:13px;border:1px solid color-mix(in srgb,var(--line,#34415b) 80%,transparent);border-radius:13px;background:color-mix(in srgb,var(--surface,#202a39) 86%,transparent)}
+.settings-about-row>svg{flex:0 0 19px;color:var(--accent,#a9c9ff);margin-top:2px}
+.settings-about-row>div{display:grid;gap:4px;min-width:0}
+.settings-about-row strong{font-size:13px;color:var(--text,#edf2ff)}
+.settings-about-row span{font-size:12px;line-height:1.45;color:var(--muted,#9ba8bb);overflow-wrap:anywhere}
 @keyframes settings-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.control-section>summary,.control-section>summary>svg,.control-body button,.settings-provider-list button{transition:none}.control-body{animation:none}}
