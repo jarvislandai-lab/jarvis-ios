@@ -1,3 +1,5 @@
+import {SettingsSheet} from './screens/SettingsSheet'
+import {persistPreferences,resetPreferences} from './services/settings-store'
 import {HistoryQueue,restorable} from './services/history-queue'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -5,7 +7,7 @@ import { Camera, MediaType, MediaTypeSelection } from '@capacitor/camera'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { Activity, ArrowUp, Bot, Home, Check, ChevronRight, CircleStop, Clock3, Copy, Cpu, FileText, Film, ImagePlus, Menu, MessageCircle, Mic, Pause, Play, Plus, Plug, Radio, Settings, ShieldCheck, Smartphone, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
 import { DOTS, type ChatMessage, type CloudProviderId, type Conversation, type DotId, type ProviderStatus } from './services/types'
-import { CLOUD_PROVIDERS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSettings, saveSkydiveHistory, type MobileSettings, type MobileTheme, type SkydiveRecord } from './services/storage'
+import { CLOUD_PROVIDERS, loadConversations, loadSettings, loadSkydiveHistory, newConversation, saveConversations, saveSkydiveHistory, type MobileSettings, type MobileTheme, type SkydiveRecord } from './services/storage'
 import { providersFor, generateGeminiImage as requestGemini, generateLocalImage, cancelLocalImage, localImageModelStatus, installLocalImageModel, deleteLocalImageModel, GEMINI_IMAGE_MODEL_ID } from './services/provider'
 import { authClient,deleteOwnAccount,signOut } from './services/auth'
 import type { User } from '@supabase/supabase-js'
@@ -25,7 +27,7 @@ import { trackViewport } from './services/viewport'
 import { HomeScreen } from './screens/HomeScreen'
 import { parseCommand } from './services/commands'
 import { readImages, runCommand } from './services/device'
-import { VoiceOrb } from './screens/VoiceOrb'
+import { VoiceOrb, type OrbSignal } from './screens/VoiceOrb'
 import { ChatTools, Answer, type Act } from './screens/ChatTools'
 const PresentationCard = lazy(() => import('./screens/PresentationCard').then(module => ({ default: module.PresentationCard })))
 import { AuthExperience } from './screens/AuthExperience'
@@ -38,6 +40,7 @@ import { importKnowledgeFile, recognizeImageText } from './services/knowledge-im
 import { imageProviderSupportsVision, MAX_HOME_ATTACHMENTS, MAX_HOME_IMAGE_BYTES } from './services/home-attachments'
 import { professionalizeLocalImagePrompt, type ImageOptions, type LocalImageMode } from './services/local-image-prompt'
 import { parseNavigationIntent } from './services/navigation-intents'
+import { useDrawer } from './screens/useDrawer'
 import { naturalConversationFailure, routeConversationIntent, shouldRunVideoEditWorkflow, taskModeForIntent, transitionTaskMode, type ConversationTaskMode } from './services/intent-router'
 import { clearAccountLearning,approvedLearningInstruction, detectLearningFeedback, learningSkillForDot, proposeLearningStrategy, recordLearningOutcome, strategyForFeedback } from './services/learning'
 import { attachmentsFor, migrateOwnedAttachments, deleteConversationAttachments as deleteLegacyAttachments, loadConversationAttachments as loadLegacyAttachments, type ConversationAttachmentSet, type StoredConversationDocument, type StoredConversationImage, type StoredConversationVideo } from './services/conversation-attachments'
@@ -51,6 +54,7 @@ import './auth.css'
 import './workspace.css'
 import './design.css'
 import './resume.css'
+import './motion.css'
 
 const ResumeExportCard = lazy(() => import('./screens/ResumeExportCard').then(module => ({default:module.ResumeExportCard})))
 const VideoStudioScreen = lazy(() => import('./screens/VideoStudioScreen').then(module => ({default:module.VideoStudioScreen})))
@@ -86,6 +90,17 @@ export function IOSApp() {
   const [onboard,setOnboard]=useState(false)
   const [showAuth, setShowAuth] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const tap=()=>{
+    if(prefs.haptics && Capacitor.isNativePlatform())
+      void Haptics.impact({style:ImpactStyle.Light}).catch(()=>console.warn('Haptic feedback unavailable'))
+  }
+  const {shell,preview}=useDrawer(drawerOpen,setDrawerOpen,tap)
+  const [closing,setClosing]=useState(false)
+  useEffect(()=>{
+    if(drawerOpen||preview){setClosing(true);return}
+    const timer=setTimeout(()=>setClosing(false),300)
+    return ()=>clearTimeout(timer)
+  },[drawerOpen,preview])
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const [resumeDraft, setResumeDraft] = useState<ResumeDraft | null>(null)
   const [settings, setSettings] = useState<MobileSettings>(()=>loadSettings())
@@ -409,14 +424,13 @@ export function IOSApp() {
   },[resumeDraft,accountUser?.id])
   useEffect(()=>{
     try{
-      if(accountUser)saveSettings(settings,accountUser.id)
-      if(accountUser)localStorage.setItem(profileKey(accountUser.id),JSON.stringify(prefs))
+      if(accountUser && authIdentity.current===accountUser.id)persistPreferences(accountUser.id,settings,prefs)
     }catch{setSyncNotice('Settings could not be saved. Check device storage.')}
   },[settings,prefs,accountUser?.id])
   useEffect(() => { const list = messagesEnd.current?.parentElement; if (list) list.scrollTop = list.scrollHeight }, [conversation.messages, busy])
   useEffect(() => () => { abortRef.current?.abort() }, [])
 
-  const activeDot = useMemo(() => DOTS.find(dot => dot.id === selectedDot)!, [selectedDot])
+  const activeDot = useMemo(() => DOTS.find(dot => dot.id === selectedDot) ?? DOTS[0], [selectedDot])
   const cloudProvider = CLOUD_PROVIDERS.find(item => item.id === settings.provider)
   const activeProviderReady = settings.provider === 'foundation' ? providerStatus.available : settings.provider === 'ollama' ? ollamaVerified : !!cloudProvider && cloudVerified === cloudProvider.id
   const activeProviderName = settings.provider === 'foundation' ? providerStatus.name : settings.provider === 'ollama' ? 'Ollama · Local Server' : cloudProvider?.name || 'llama.cpp · GGUF'
@@ -749,7 +763,7 @@ export function IOSApp() {
     const stale=()=>operation.current!==token || authIdentity.current!==accountUser?.id
     const currentVideoSet = requestedImageProvider ? [] : attachmentContext.current.get(base.id)?.videos || (base.id === conversation.id ? chatVideos : [])
     const prompt = currentVideoSet.length ? `${textPrompt || 'Please review the selected video clips.'}\n\nSelected video attachments: ${currentVideoSet.map(video => `${video.name} (${video.mimeType}, ${video.duration ? `${Math.round(video.duration)} seconds` : 'duration unavailable'})`).join('; ')}. Video analysis is unavailable unless JARVIS explicitly renders a supported native iOS edit.` : textPrompt
-    if (!prompt || busy || activity || authIdentity.current!==accountUser?.id) return
+    if (!accountUser || !prompt || busy || activity || authIdentity.current!==accountUser.id) return
     const savedAttachments = attachmentContext.current.get(base.id)
     const routedIntent = routeConversationIntent(textPrompt, {
       imageAction: requestedImageProvider ? options.edit ? 'edit' : 'generate' : undefined,
@@ -828,7 +842,7 @@ export function IOSApp() {
         }
         const result = await editNativeVideo(sourceUrls[0], base.id, pending.plan, controller.signal, (progress, status) => setActivity(status === 'verifying' ? 'Verifying the exported MP4' : `Rendering video locally on iPhone · ${Math.round(progress * 100)}%`), sourceUrls)
         if (prefs.memory && !base.temporary && settings.autonomousLearning) {
-          const learningActor = accountUser!.id
+          const learningActor = accountUser.id
           await recordLearningOutcome({ userId: learningActor, skill: 'video', success: true, durationMs: Date.now() - renderStartedAt, strategyId: pending.plan.operation })
         }
         const output: ChatVideo = { id: newId(), name: `JARVIS ${pending.plan.operation} edit.mp4`, mimeType: 'video/mp4', bytes: result.bytes, duration: result.duration, path: result.uri }
@@ -845,7 +859,7 @@ export function IOSApp() {
         taskModes.current.set(base.id, 'NORMAL_CHAT')
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : 'The iPhone video exporter failed.'
-        if (!controller.signal.aborted && prefs.memory && !base.temporary && settings.autonomousLearning) void recordLearningOutcome({ userId:accountUser!.id, skill: 'video', success: false, durationMs: Date.now() - renderStartedAt, strategyId: pending.plan.operation }).catch(() => {})
+        if (!controller.signal.aborted && prefs.memory && !base.temporary && settings.autonomousLearning) void recordLearningOutcome({ userId:accountUser.id, skill: 'video', success: false, durationMs: Date.now() - renderStartedAt, strategyId: pending.plan.operation }).catch(() => {})
         if (!controller.signal.aborted) {
           const failed = { ...inProgress, messages: [...inProgress.messages.slice(0, -1), makeMessage('assistant', `The video was not exported: ${message}`)], updatedAt: Date.now() }
           persistConversation(failed); setError(message)
@@ -873,7 +887,7 @@ export function IOSApp() {
       if (!Capacitor.isNativePlatform()) {
         persistConversation({ ...base, messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', 'This video edit requires the native JARVIS iPhone app. The browser build cannot render video.')], updatedAt: Date.now() }); setDraft(''); return
       }
-      const selected = currentVideoSet.at(-1)!
+      const selected = currentVideoSet[currentVideoSet.length-1]
       const userMessage = makeMessage('user', textPrompt)
       const withRequest = { ...base, title: base.messages.length ? base.title : textPrompt.slice(0, 48), messages: [...base.messages, userMessage], updatedAt: Date.now() }
       persistConversation(withRequest); setDraft(''); setBusy(true); setError('')
@@ -1172,7 +1186,7 @@ export function IOSApp() {
     const feedback = prefs.memory && !base.temporary && !regenerate && !live ? detectLearningFeedback(textPrompt) : undefined
     if (feedback) {
       try {
-        const actorId = accountUser!.id
+        const actorId = accountUser.id
         const skill = learningSkillForDot(base.dot)
         await recordLearningOutcome({ userId: actorId, skill, success: feedback === 'positive', feedback, strategyId: 'baseline' })
         const suggested = strategyForFeedback(feedback)
@@ -1260,7 +1274,7 @@ export function IOSApp() {
         if (!window.confirm(`Send ${sendKind} to ${activeProviderName} for this answer?`)) personalContext = ''
       }
       let learnedInstruction = ''
-      try { if(prefs.memory && !base.temporary) learnedInstruction = await approvedLearningInstruction(accountUser!.id, learningSkillForDot(base.dot)) } catch { /* learning is optional; preserve normal chat if local storage is unavailable */ }
+      try { if(prefs.memory && !base.temporary) learnedInstruction = await approvedLearningInstruction(accountUser.id, learningSkillForDot(base.dot)) } catch { /* learning is optional; preserve normal chat if local storage is unavailable */ }
       if(stale()||controller.signal.aborted)return
       const answer = await bounded(provider.generate({
         conversationId: base.id,
@@ -1285,7 +1299,7 @@ export function IOSApp() {
       if(!final.trim())throw new Error('Empty provider response')
       persistConversation({ ...current, messages: [...current.messages, { ...placeholder, text: final }], updatedAt: Date.now() })
       if (prefs.memory && !base.temporary && settings.autonomousLearning) {
-        try { await recordLearningOutcome({ userId: accountUser!.id, skill: learningSkillForDot(base.dot), success: true, durationMs: Date.now() - taskStartedAt, strategyId: 'baseline' }) } catch { /* analytics never block a completed answer */ }
+        try { await recordLearningOutcome({ userId: accountUser.id, skill: learningSkillForDot(base.dot), success: true, durationMs: Date.now() - taskStartedAt, strategyId: 'baseline' }) } catch { /* analytics never block a completed answer */ }
       }
       if (!live && settings.speakReplies) await speak(cleanTextForSpeech(final))
       return final
@@ -1297,7 +1311,7 @@ export function IOSApp() {
         persistConversation({ ...current, messages: [...current.messages, { ...placeholder, text: response }], updatedAt: Date.now() })
       }
       if (!controller.signal.aborted && prefs.memory && !base.temporary && settings.autonomousLearning && !(cause instanceof DOMException && cause.name === 'AbortError')) {
-        try { await recordLearningOutcome({ userId: accountUser!.id, skill: learningSkillForDot(base.dot), success: false, durationMs: Date.now() - taskStartedAt, strategyId: 'baseline' }) } catch { /* analytics never replace the provider error */ }
+        try { await recordLearningOutcome({ userId: accountUser.id, skill: learningSkillForDot(base.dot), success: false, durationMs: Date.now() - taskStartedAt, strategyId: 'baseline' }) } catch { /* analytics never replace the provider error */ }
       }
       if (controller.signal.aborted) return
     } finally { cancelAnimationFrame(streamFrame); taskModes.current.set(base.id, transitionTaskMode(taskModes.current.get(base.id) || 'NORMAL_CHAT', routedIntent, controller.signal.aborted ? 'cancel' : 'complete')); if (abortRef.current === controller) { setBusy(false); setActivity(''); abortRef.current = null } }
@@ -1459,6 +1473,7 @@ export function IOSApp() {
   }
 
   const [voiceLive, setVoiceLive] = useState(false)
+  const orbSignal = useRef<OrbSignal>({ level: 0, pulse: 0 })
   const addHomeImages = async (files: FileList | File[] | null): Promise<boolean> => {
     if (activity) { setError('Wait for the current attachment to finish processing.'); return false }
     const selected = Array.from(files || [])
@@ -1791,9 +1806,8 @@ export function IOSApp() {
     <button onClick={()=>{setOnboard(false);changePrefs({onboarded:true})}}>Skip introduction</button>
   </div></main>
 
-  return <div className={`mobile-shell ${tab === 'home' ? 'is-home' : ''}`} data-theme={theme} onClickCapture={event=>{
-    if(prefs.haptics && Capacitor.isNativePlatform() && (event.target as HTMLElement).closest('button:not(:disabled)'))
-      void Haptics.impact({style:ImpactStyle.Light}).catch(()=>undefined)
+  return <div className={`mobile-shell ${tab === 'home' ? 'is-home' : ''} ${drawerOpen ? 'drawer-open' : ''}`} data-theme={theme} ref={shell} data-voice={voiceLive} onClickCapture={event=>{
+    if((event.target as HTMLElement).closest('button:not(:disabled),input[type=checkbox],summary'))tap()
   }}>
     {showAuth && <Suspense fallback={<p role="status">Opening account...</p>}><Dashboard removeAccount={removeAccount} key={accountUser.id} user={accountUser} prefs={prefs} locale={locale} change={changePrefs} close={()=>setShowAuth(false)} updated={user=>{if(authIdentity.current===user.id)setAccountUser(user)}} quota={imageQuotaMessage} items={conversations} tasks={tasks} installed={localImageModel?.installed} provider={activeProviderName} ready={activeProviderReady} logout={()=>void signOutAccount()} open={item=>{setShowAuth(false);selectDrawerConversation(item)}} go={route=>{
       setShowAuth(false)
@@ -1801,7 +1815,7 @@ export function IOSApp() {
       else if(route==='images')selectDrawerRoute('images')
       else setTab(route)
     }}/></Suspense>}
-    {drawerOpen && <NavigationDrawer accountId={accountUser.id} locale={locale} conversations={conversations} activeConversationId={conversation.id} displayName={profileName(accountUser.user_metadata,accountUser.email)} syncNotice={syncNotice} onClose={() => setDrawerOpen(false)} onNewChat={() => startNewChat()} onSelectConversation={selectDrawerConversation} onRoute={selectDrawerRoute} onSettings={() => { setTab('settings'); setDrawerOpen(false) }} onPin={toggleConversationPin} onRename={renameConversation} onDelete={item => { void deleteConversation(item) }} />}
+    {(drawerOpen||preview||closing) && <NavigationDrawer active={drawerOpen} accountId={accountUser.id} locale={locale} conversations={conversations} activeConversationId={conversation.id} displayName={profileName(accountUser.user_metadata,accountUser.email)} syncNotice={syncNotice} onClose={() => setDrawerOpen(false)} onNewChat={() => startNewChat()} onSelectConversation={selectDrawerConversation} onRoute={selectDrawerRoute} onSettings={() => { setTab('settings'); setDrawerOpen(false) }} onPin={toggleConversationPin} onRename={renameConversation} onDelete={item => { void deleteConversation(item) }} />}
     {accountMenuOpen && <AccountMenu name={profileName(accountUser.user_metadata,accountUser.email)} email={accountUser.email || ''} usage={imageQuotaMessage} locale={locale} onClose={() => setAccountMenuOpen(false)} onManage={() => { setAccountMenuOpen(false); setShowAuth(true) }} onSettings={() => { setAccountMenuOpen(false); setTab('settings') }} onSignOut={() => { void signOutAccount() }} />}
     <input ref={cameraInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={event => { void addHomeImages(event.target.files); event.currentTarget.value = '' }} />
     <input ref={photoInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={event => { void addHomeImages(event.target.files); event.currentTarget.value = '' }} />
@@ -1811,7 +1825,7 @@ export function IOSApp() {
     {error&&!['home','dot-chat','conversation','skydive'].includes(tab)&&<div role="alert" className="workspace-alert"><span>{error}</span><button aria-label="Dismiss message" onClick={()=>setError('')}><X size={18}/></button></div>}
     {tab !== 'home' && <header className="mobile-header"><button className="mobile-header-menu" onClick={() => setDrawerOpen(true)} aria-label="Open navigation drawer"><Menu size={20}/></button><button className="return-chat" aria-label="Return to current chat" onClick={()=>setTab('home')}><MessageCircle size={18}/> JARVIS</button><button className="mobile-header-avatar" onClick={() => setAccountMenuOpen(true)} aria-label="Open account menu">{Array.from(profileName(accountUser.user_metadata,accountUser.email))[0]?.toUpperCase()}</button></header>}
     <Suspense fallback={<p role="status">Opening workspace...</p>}><main key={tab} className={`mobile-content ${tab === 'conversation' || tab === 'dot-chat' ? 'is-chat' : ''}`}>
-    {tab === 'home' && <HomeScreen locale={locale} avatar={prefs.avatar} act={act} defaultQuality={prefs.quality} key={conversation.id} initialDraft={homeDrafts.current.get(conversation.id)} onDraft={saveDraft} retryImage={failedImage?.conversationId === conversation.id ? failedImage : undefined} geminiAvailable={!!cloudConfigured.gemini} name={profileName(accountUser.user_metadata,accountUser.email)} email={accountUser.email || ""} modelLabel={modelLabel} modelChoices={modelChoices} temporary={!!conversation.temporary} onMenu={() => setDrawerOpen(true)} onSelectModel={selectModel} onTemporary={() => startNewChat(!conversation.temporary)} onAccount={() => setAccountMenuOpen(true)} onTaskMode={() => setTab("skydive")} busy={busy || !!activity} initialAgent={activeHomeDot} onActiveDotChange={changeHomeDot} onTeamCommand={task => { setSkydiveTask(task); setTab('skydive') }} phase={voiceState === 'listening' ? 'listening' : voiceState === 'speaking' ? 'speaking' : busy ? activity.toLowerCase().includes('working') || activity.toLowerCase().includes('execut') ? 'executing' : 'thinking' : 'idle'} activity={activity} imageQuotaText={imageQuotaMessage} generatedImages={generatedImages} onRegenerateImage={regenerateImage} onGenerateImage={(prompt, provider, mode, options) => { void send(prompt, false, false, undefined, conversation, options?.edit?chatImages:[], [], provider, mode, options) }} onCancelImage={stop} messages={conversation.messages} historyCount={conversations.filter(item => item.dot === 'chat').length} onHistory={() => setDrawerOpen(true)} onAsk={askFromHome} onVoice={dot => { const base = conversation.dot === dot ? conversation : { ...conversation, dot }; setConversation(base); if (dot !== 'chat') setSelectedDot(dot); setVoiceLive(true) }} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} onCamera={() => void capturePhoto()} onPhotos={() => void chooseNativePhotos()} onVideos={() => void chooseNativeVideos()} onFiles={() => fileInputRef.current?.click()} onDocuments={() => documentInputRef.current?.click()} imagePreviews={chatImages} filePreviews={chatFiles} videoPreviews={chatVideos.map(video => ({ ...video, src: video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`, poster: video.thumbnail }))} notice={error || activity} onRemoveImage={removeHomeImage} onRemoveFile={removeHomeFile} onRemoveVideo={removeHomeVideo} onPresentationChange={updatePresentationMessage} onPresentationRegenerate={regeneratePresentationSlide} />}
+    {tab === 'home' && <HomeScreen locale={locale} avatar={prefs.avatar} act={act} defaultQuality={prefs.quality} key={conversation.id} initialDraft={homeDrafts.current.get(conversation.id)} onDraft={saveDraft} retryImage={failedImage?.conversationId === conversation.id ? failedImage : undefined} geminiAvailable={!!cloudConfigured.gemini} name={profileName(accountUser.user_metadata,accountUser.email)} email={accountUser.email || ""} modelLabel={modelLabel} modelChoices={modelChoices} temporary={!!conversation.temporary} onMenu={() => setDrawerOpen(true)} onSelectModel={selectModel} onTemporary={() => startNewChat(!conversation.temporary)} onAccount={() => setAccountMenuOpen(true)} onTaskMode={() => setTab("skydive")} busy={busy || !!activity} initialAgent={activeHomeDot} onActiveDotChange={changeHomeDot} onTeamCommand={task => { setSkydiveTask(task); setTab('skydive') }} phase={voiceState === 'listening' ? 'listening' : voiceState === 'speaking' ? 'speaking' : busy ? activity.toLowerCase().includes('working') || activity.toLowerCase().includes('execut') ? 'executing' : 'thinking' : 'idle'} orbSignal={voiceLive?undefined:orbSignal} activity={activity} imageQuotaText={imageQuotaMessage} generatedImages={generatedImages} onRegenerateImage={regenerateImage} onGenerateImage={(prompt, provider, mode, options) => { void send(prompt, false, false, undefined, conversation, options?.edit?chatImages:[], [], provider, mode, options) }} onCancelImage={stop} messages={conversation.messages} historyCount={conversations.filter(item => item.dot === 'chat').length} onHistory={() => setDrawerOpen(true)} onAsk={askFromHome} onVoice={dot => { const base = conversation.dot === dot ? conversation : { ...conversation, dot }; setConversation(base); if (dot !== 'chat') setSelectedDot(dot); setVoiceLive(true) }} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} onCamera={() => void capturePhoto()} onPhotos={() => void chooseNativePhotos()} onVideos={() => void chooseNativeVideos()} onFiles={() => fileInputRef.current?.click()} onDocuments={() => documentInputRef.current?.click()} imagePreviews={chatImages} filePreviews={chatFiles} videoPreviews={chatVideos.map(video => ({ ...video, src: video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`, poster: video.thumbnail }))} notice={error || activity} onRemoveImage={removeHomeImage} onRemoveFile={removeHomeFile} onRemoveVideo={removeHomeVideo} onPresentationChange={updatePresentationMessage} onPresentationRegenerate={regeneratePresentationSlide} />}
       {tab === 'images' && <Suspense fallback={<p role="status">Opening library…</p>}><ImageLibrary key={accountUser.id} userId={accountUser.id} create={()=>startNewChat()} regenerate={regenerateImage} open={id=>{
         const item=conversations.find(chat=>chat.id===id)
         if(item)selectDrawerConversation(item)
@@ -1864,7 +1878,8 @@ export function IOSApp() {
 
       {tab === 'learning' && <LearningScreen owner={accountUser.id} autonomous={settings.autonomousLearning} onAutonomousChange={value => setSettings(old => ({ ...old, autonomousLearning: value }))} onBack={() => setTab('settings')} />}
 
-      {tab === 'settings' && <section className="mobile-page settings-page"><div className="settings-page-head"><div><span className="mobile-eyebrow">DEVICE & INTELLIGENCE</span><h1>{labels[locale][3]}</h1></div><span className="settings-device-mark"><Cpu size={17}/></span></div><p className="mobile-lede">Choose Apple on-device AI, connect a local Ollama server, or use your own cloud API keys.</p>
+      {tab === 'settings' && !showAuth && <SettingsSheet title={labels[locale][3]} close={()=>setTab('home')}>
+        {error&&<p role="alert">{error}</p>}
         <PreferencesPanel
           prefs={prefs}
           change={changePrefs}
@@ -1875,6 +1890,13 @@ export function IOSApp() {
           tasks={tasks}
           workflows={workflows}
           setWorkflows={setWorkflows}
+          resetAppSettings={() => {
+            if (accountUser.id!==authIdentity.current) return
+            const next=resetPreferences(settings,prefs)
+            setSettings(next.settings)
+            setPrefs(next.prefs)
+            setSelectedDot(next.settings.selectedDot)
+          }}
           openAccount={() => setShowAuth(true)}
           onManage={() => { setAssistantStartPage('memory'); setTab('assistant') }}
           onClear={() => { if (confirm('Clear saved memories and custom instructions for this account?')) { setMemories([]); changePrefs({ instructions: '' }) } }}
@@ -1942,8 +1964,8 @@ export function IOSApp() {
             </div>
           }
         />
-      </section>}
+      </SettingsSheet>}
     </main></Suspense>
-    {voiceLive && <Suspense fallback={<p role="status">Starting voice...</p>}><VoiceConversation onRate={speechRate=>setSettings(old=>({...old,speechRate}))} language={settings.language} voiceIdentifier={settings.voiceIdentifier} speechRate={settings.speechRate} provider={settings.provider} busy={busy} ask={(text, retry, onText) => send(text, retry, true, onText)} cancel={stop} activity={activity} speakable={cleanTextForSpeech} close={() => setVoiceLive(false)} /></Suspense>}
+    {voiceLive && <Suspense fallback={<p role="status">Starting voice...</p>}><VoiceConversation fromOrb={tab==='home'} signal={orbSignal} onRate={speechRate=>setSettings(old=>({...old,speechRate}))} language={settings.language} voiceIdentifier={settings.voiceIdentifier} speechRate={settings.speechRate} provider={settings.provider} busy={busy} ask={(text, retry, onText) => send(text, retry, true, onText)} cancel={stop} activity={activity} speakable={cleanTextForSpeech} close={() => setVoiceLive(false)} /></Suspense>}
   </div>
 }

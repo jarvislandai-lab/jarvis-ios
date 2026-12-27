@@ -12,6 +12,7 @@ const fixture = `
     import '/src/ios-app.css'
     import '/src/workspace.css'
     import '/src/design.css'
+    import '/src/motion.css'
     trackViewport(true)
     const root = createRoot(document.querySelector('#root'))
     const h = React.createElement
@@ -26,7 +27,7 @@ const server = await createServer({cacheDir:'node_modules/.vite-mobile',optimize
 await server.listen()
 let browser
 try {
-  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
+  browser = await chromium.launch(process.env.CHROMIUM_PATH ? {executablePath: process.env.CHROMIUM_PATH} : { channel: process.env.BROWSER_CHANNEL || 'chrome' })
   const page = await browser.newPage({ viewport: { width:390, height:844 }, reducedMotion:'reduce' })
   page.setDefaultTimeout(30000)
   const errors = []

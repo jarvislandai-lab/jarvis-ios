@@ -1,8 +1,9 @@
 import {currentChats, useOrganization, type Folder} from './homePreferences'
 import {labels} from '../services/preferences'
-import { useEffect, useRef, useMemo, useState } from 'react'
+import { Fragment, useEffect, useRef, useMemo, useState } from 'react'
 import { Archive, BookOpen, Check, Bookmark, CalendarClock, ChevronRight, FileText, Film, Image, Library, MoreHorizontal, FolderOpen, Layers, NotebookPen, Pencil, Pin, Plus, Search, Settings, Sparkles, Trash2, X } from 'lucide-react'
 import type { Conversation } from '../services/types'
+
 
 export type DrawerRoute = 'dots' | 'assistant' | 'phone' | 'notes' | 'integrations' | 'skydive' | 'library' | 'images' | 'scheduled' | 'customize' | 'videos'
 type Props = {
@@ -14,6 +15,7 @@ type Props = {
   displayName: string
   syncNotice?: string
   onClose: () => void
+  active?:boolean
   onNewChat: () => void
   onSelectConversation: (conversation: Conversation) => void
   onRoute: (route: DrawerRoute) => void
@@ -30,13 +32,14 @@ const routeItems = [
   { id: 'videos' as const, label: 'Videos', icon: Film, enabled: true },
 ]
 
-export function NavigationDrawer({ initialSearch=false,locale,accountId,conversations, activeConversationId, displayName, syncNotice = '', onClose, onNewChat, onSelectConversation, onRoute, onSettings, onPin, onRename, onDelete }: Props) {
+export function NavigationDrawer({ initialSearch=false,locale,accountId,conversations, activeConversationId, displayName, syncNotice = '', onClose, active=true, onNewChat, onSelectConversation, onRoute, onSettings, onPin, onRename, onDelete }: Props) {
   const dialog=useRef<HTMLDialogElement>(null)
   useEffect(()=>{
-    const node=dialog.current!
+    const node=dialog.current
+    if(!node||!active)return
     node.showModal()
     return ()=>node.close()
-  },[])
+  },[active])
   const {folders, update, problem, corrupt} = useOrganization(accountId)
   const [book,setBook] = useState('')
   const [archived,setArchived] = useState(false)
@@ -46,6 +49,7 @@ export function NavigationDrawer({ initialSearch=false,locale,accountId,conversa
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const sorted = useMemo(() => currentChats(conversations,folders,query,archived,book),[conversations,folders,query,archived,book])
+  const showPinnedRecent = !query.trim()&&!archived&&!book
   const books = [...new Set(conversations.map(item => folders[item.id]?.book).filter((v):v is string => typeof v === 'string' && !!v))].sort()
   const choose = (action: () => void) => { action(); onClose() }
   const closeMenu = () => { setMenuFor(null); setEditing(false) }
@@ -55,7 +59,7 @@ export function NavigationDrawer({ initialSearch=false,locale,accountId,conversa
     closeMenu()
   }
 
-  return <dialog ref={dialog} onCancel={onClose} aria-label="Navigation" className="jarvis-drawer-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+  return <dialog ref={dialog} onCancel={e=>{e.preventDefault();onClose()}} data-active={active} aria-hidden={!active} aria-label="Navigation" className="jarvis-drawer-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose() }}>
     <aside className="jarvis-drawer home-drawer" aria-label="JARVIS navigation">
       <header className="jarvis-drawer-head">
         <strong>JARVIS</strong>
@@ -91,12 +95,12 @@ export function NavigationDrawer({ initialSearch=false,locale,accountId,conversa
       {problem&&<p role="alert">{problem}</p>}
       <section className="drawer-history" aria-label="Chat history">
         <div className="drawer-section-head" aria-live="polite">
-          <span>{archived?'Archive':book||(query.trim()?'Search results':'Recent chats')}</span>
+          <span>{archived?'Archive':book||(query.trim()?'Search results':'Chats')}</span>
           <span>{sorted.length}</span>
         </div>
         {(archived||book) && <button className="folder-clear" onClick={()=>{setBook('');setArchived(false);closeMenu()}}>All active chats <X size={14}/></button>}
         <div className="drawer-history-list">
-          {sorted.map(item=><article key={item.id} className={`drawer-chat-row ${item.id===activeConversationId?'active':''}`}>
+          {sorted.map((item,index)=><Fragment key={item.id}>{showPinnedRecent&&((item.pinned&&(index===0||!sorted[index-1]?.pinned))||(!item.pinned&&(index===0||sorted[index-1]?.pinned)))&&<div className="drawer-list-label">{item.pinned?'Pinned':'Recent'}</div>}<article className={`drawer-chat-row ${item.id===activeConversationId?'active':''}`}>
             <button className="drawer-chat-open" aria-current={item.id===activeConversationId ? 'page' : undefined} onClick={()=>choose(()=>onSelectConversation(item))}>
               <span className="drawer-chat-title">{item.pinned&&<Pin size={13}/>}<strong>{item.title||'New conversation'}</strong></span>
               <small>{typeof folders[item.id]?.book==='string'&&folders[item.id].book?folders[item.id].book+' · ':''}{new Date(item.updatedAt).toLocaleDateString(locale,{month:'short',day:'numeric'})}</small>
@@ -117,14 +121,14 @@ export function NavigationDrawer({ initialSearch=false,locale,accountId,conversa
                 <button className="danger" onClick={()=>{onDelete(item);closeMenu()}}><Trash2/>Delete</button>
               </>}
             </div>}
-          </article>)}
+          </article></Fragment>)}
           {!sorted.length&&<div className="drawer-history-empty"><Bookmark size={16}/><span>{query.trim()?'No matching chats':archived?'No archived chats':'Your conversations will appear here.'}</span></div>}
         </div>
       </section>
       {syncNotice&&<p className="drawer-sync-note" role="status">{syncNotice}</p>}
       <footer className="jarvis-drawer-foot">
         <button onClick={()=>choose(onSettings)}><Settings size={17}/>{labels[locale][3]}</button>
-        <button className="drawer-new-chat" onClick={()=>choose(onNewChat)}><Plus size={17}/>{labels[locale][4]}</button>
+        <button data-variant="primary" className="drawer-new-chat" onClick={()=>choose(onNewChat)}><Plus size={17}/>{labels[locale][4]}</button>
         <div className="drawer-identity"><span>{Array.from(displayName.trim())[0]?.toUpperCase()||'J'}</span><strong>{displayName||'JARVIS account'}</strong></div>
       </footer>
     </aside>

@@ -79,8 +79,7 @@ body { position: fixed; inset: 0 }
 #root .topbar-model-select span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .chat-feed { overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere }
 .feed-content { min-height:100%; display:flex; flex-direction:column; padding:12px 0; gap:12px }
-#root .home-command-hero { flex:none; margin:auto; padding:16px 0; min-height:0; pointer-events:none }
-#root .home-orb-wrap { width:120px; height:120px; margin:auto; pointer-events:none }
+#root .home-command-hero { flex:none; margin:auto; padding:16px 0; min-height:0; }
 #root .home-orb-wrap canvas { filter:none }
 #root .home-system-status { color:var(--accent); letter-spacing:.18em; font:600 12px system-ui; margin:12px auto; background:none; border:none; box-shadow:none }
 #root .home-welcome h1 { color:var(--ink); font-size:clamp(22px,6vw,32px); text-shadow:none }
@@ -208,6 +207,72 @@ dialog::backdrop { background:#040812aa }
 #root .home-ask .chat-dot-selector-head { color:var(--ink); letter-spacing:normal }
 #root .home-ask .chat-dot-selector-head button { width:44px }
 #root .home-ask .home-attach-menu button { width:100%; background:none; border-radius:12px }
+
+/* Motion and input refinements for the focused home/chat surface. */
+:root {
+  --motion-snappy: cubic-bezier(.2,.8,.2,1);
+  --motion-gentle: cubic-bezier(.22,.61,.36,1);
+  --motion-drawer: cubic-bezier(.22,1,.36,1);
+}
+#root .home-command-hero { pointer-events:auto; padding-block:0; }
+#root .home-orb-wrap {
+  position:relative; z-index:0; display:grid; place-items:center; overflow:visible;
+  width:min(78vw, 326px); height:min(78vw, 326px); flex:none; margin:-2px auto -14px;
+  padding:0; border:0; border-radius:50%; color:inherit; background:transparent;
+  pointer-events:auto; touch-action:manipulation; -webkit-tap-highlight-color:transparent;
+  transition:transform .42s var(--motion-snappy), filter .42s var(--motion-gentle);
+}
+#root .home-orb-wrap:before,
+#root .home-orb-wrap:after {
+  display:block; pointer-events:none; content:""; position:absolute; inset:8%;
+  border:1px solid rgba(90,201,255,.44); border-radius:50%;
+  transform:rotate(-24deg) scaleY(.42);
+  box-shadow:0 0 28px rgba(54,163,255,.34),inset 0 0 18px rgba(95,131,255,.2);
+  animation:jarvis-orbit 13s linear infinite;
+}
+#root .home-orb-wrap:after {
+  inset:3%; border-color:rgba(145,126,255,.42); transform:rotate(62deg) scaleY(.56);
+  animation-duration:19s; animation-direction:normal;
+}
+#root .home-orb-wrap:active { transform:scale(.965); filter:brightness(1.16); }
+#root .home-orb-wrap canvas { width:100%!important; height:100%!important; filter:none; }
+#root .home-orb-wrap:focus-visible { outline:2px solid #9de4ff; outline-offset:2px; }
+@keyframes jarvis-orbit { to { transform:rotate(336deg) scaleY(.42); } }
+#root .home-orb-wrap:after { animation-name:jarvis-orbit-inner; }
+@keyframes jarvis-orbit-inner { to { transform:rotate(-298deg) scaleY(.56); } }
+#root .phase-listening .home-orb-wrap:before { animation-duration:3.8s; border-color:rgba(88,231,255,.78); box-shadow:0 0 32px rgba(62,210,255,.52),inset 0 0 18px rgba(78,171,255,.28); }
+#root .phase-thinking .home-orb-wrap:before,
+#root .phase-executing .home-orb-wrap:before { animation-duration:2.2s; }
+#root .phase-speaking .home-orb-wrap:after { animation-duration:4.2s; border-color:rgba(183,158,255,.7); }
+#root .home-suggestions, #root .home-chat-task-toggle { display:none!important; }
+#root .home.command-home .home-ask.command-composer textarea {
+  display:block; box-sizing:border-box; width:100%; min-width:0; min-height:46px; max-height:112px;
+  margin:4px 0 2px; padding:8px 2px; border:0; outline:0; resize:vertical;
+  font-family:inherit; font-size:16px; font-style:normal; font-weight:500;
+  line-height:22px; letter-spacing:normal; text-align:start; text-indent:0;
+  writing-mode:horizontal-tb; white-space:pre-wrap; overflow-wrap:anywhere; word-break:normal;
+}
+#root .command-home button:not(.home-orb-wrap) { transition:transform .18s var(--motion-snappy),filter .18s var(--motion-snappy),background-color .18s var(--motion-gentle),border-color .18s var(--motion-gentle); }
+#root .command-home button:not(:disabled):active { transform:scale(.965); filter:brightness(1.12); }
+#root .jarvis-drawer { transition:transform .28s var(--motion-drawer); }
+#root .drawer-list-label { padding:9px 5px 3px; color:var(--jarvis-muted); font-size:10px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; }
+@media(max-height:740px) {
+  #root .home-orb-wrap { width:min(70vw,278px); height:min(70vw,278px); margin:-4px auto -16px; }
+}
+@media(max-width:350px) {
+  #root .home-orb-wrap { width:min(72vw,236px); height:min(72vw,236px); }
+}
+@media(prefers-reduced-motion:reduce) {
+  #root .mobile-shell .mobile-content,
+  #root .mobile-shell .mobile-header,
+  #root .mobile-shell .mobile-nav,
+  #root .home-orb-wrap,
+  #root .jarvis-drawer { transition:opacity .12s ease!important; }
+  #root .mobile-shell.drawer-open .mobile-content,
+  #root .mobile-shell.drawer-open .mobile-header,
+  #root .mobile-shell.drawer-open .mobile-nav { transform:none; }
+  #root .home-orb-wrap:before,#root .home-orb-wrap:after { animation:none!important; }
+}
 #root .topbar-actions .topbar-avatar { background:var(--tile); color:var(--accent) }
 
 @container (max-height:360px) {

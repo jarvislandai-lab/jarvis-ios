@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Menu, Check, Circle, Square, ArrowUp, AudioLines, BookOpen, Bot, ChevronDown, Clock3, CornerUpLeft, Eye, FileText, ImagePlus, Paperclip, Search, ScanSearch, Sparkles, UserRound, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { Menu, Check, Circle, Square, ArrowUp, AudioLines, Bot, ChevronDown, Eye, FileText, ImagePlus, Paperclip, Search, Sparkles, UserRound, X } from 'lucide-react'
 import { DOTS, type ChatMessage, type DotId } from '../services/types'
 import { filterChatCommands, parseChatCommand } from '../services/chat-commands'
 import { VoiceOrb } from './VoiceOrb'
+import type { OrbSignal } from './VoiceOrb'
 import { Answer, ChatTools, type Act } from './ChatTools'
 import { labels } from '../services/preferences'
 import { GeneratedImageCard } from './GeneratedImageCard'
@@ -44,6 +45,7 @@ type Props = {
   onTaskMode?: () => void
   busy: boolean
   phase?: 'idle' | 'listening' | 'thinking' | 'speaking' | 'executing'
+  orbSignal?: MutableRefObject<OrbSignal>
   historyCount?: number
   initialAgent?: DotId | 'chat'
   onActiveDotChange?: (dot: DotId | 'chat') => void
@@ -75,7 +77,7 @@ type Props = {
   onPresentationRegenerate?: (messageId: string, index: number) => Promise<void>
 }
 
-export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,retryImage, initialDraft, onDraft, geminiAvailable, name, modelLabel, modelChoices = [], temporary = false, onMenu, onOpenModelSelector, onSelectModel, onTemporary, onAccount, onTaskMode, busy, phase = 'idle', historyCount = 0, initialAgent = 'chat', onActiveDotChange, onTeamCommand, messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onGenerateImage, onCancelImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo, onPresentationChange, onPresentationRegenerate }: Props) {
+export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,retryImage, initialDraft, onDraft, geminiAvailable, name, modelLabel, modelChoices = [], temporary = false, onMenu, onOpenModelSelector, onSelectModel, onTemporary, onAccount, onTaskMode, busy, phase = 'idle', orbSignal, historyCount = 0, initialAgent = 'chat', onActiveDotChange, onTeamCommand, messages = [], activity = '', imageQuotaText, generatedImages = [], onRegenerateImage, onGenerateImage, onCancelImage, onAsk, onVoice, onHistory, onAssistant, onCamera, onPhotos, onFiles, onDocuments, onVideos, imagePreviews = [], filePreviews = [], videoPreviews = [], notice = '', onRemoveImage, onRemoveFile, onRemoveVideo, onPresentationChange, onPresentationRegenerate }: Props) {
   const ui=labels[locale]
   const copy=homeCopy[locale]
   const studioText=studioCopy[locale]
@@ -125,7 +127,7 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
     if (imagePanelOpen) { dismiss(); studio.current?.showModal() }
     else studio.current?.close()
   }, [imagePanelOpen])
-  const size = 168
+  const size = Math.min(320, Math.max(232, Math.round(window.innerWidth * 0.72)))
   const selected = DOTS.find(item => item.id === dot)
   const imageGenerationActive = busy && /generating locally|generating an image with gemini|preparing core ml inference/i.test(activity)
   const selectDot = (next: DotId | 'chat') => { setDot(next); onActiveDotChange?.(next); setDotSelectorOpen(false) }
@@ -161,7 +163,7 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
       follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 32
     }} onPointerDown={dismiss}><div className="feed-content">
     {!messages.length && !text && <div className="home-command-hero">
-      <div className="home-orb-wrap"><VoiceOrb phase={phase === 'executing' ? 'thinking' : phase} size={size}/></div>
+      <button type="button" disabled={busy} className="home-orb-wrap" aria-label={copy.talk} onClick={() => onVoice(dot)}><VoiceOrb phase={phase === 'executing' ? 'thinking' : phase} signal={orbSignal} size={size}/></button>
       <div className="home-system-status">JARVIS</div>
       {!text && messages.length === 0 && !imagePreviews.length && !filePreviews.length && !videoPreviews.length && <div className="home-welcome"><h1>{ui[1]}{name ? `, ${name}` : ''}.</h1><p>{ui[2]}</p></div>}
     </div>}
@@ -175,8 +177,6 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
           <button type="button" key={value} onClick={()=>{setText(value);composer.current?.querySelector('textarea')?.focus()}}>{value}</button>)}
         </div>}
       {temporary && <div className="temporary-chat-note" role="status">{copy.temporaryNote}</div>}
-      {!text && messages.length === 0 && !imagePreviews.length && !filePreviews.length && !videoPreviews.length && <div className="home-suggestions" aria-label={copy.suggested}><button type="button" onClick={() => { setText(locale==='hy'?'Օգնիր ինձ ուսումնասիրել ':locale==='ru'?'Помоги мне разобраться в теме ':'Help me explore and learn about '); document.querySelector<HTMLTextAreaElement>('.home-ask textarea')?.focus() }}><BookOpen size={17}/><span>{ui[8]}</span><ChevronDown size={14}/></button><button type="button" onClick={() => { setImagePanelOpen(true) }}><ScanSearch size={17}/><span>{ui[7]}</span><ChevronDown size={14}/></button><button type="button" onClick={onHistory}><CornerUpLeft size={17}/><span>{ui[6]}</span><ChevronDown size={14}/></button></div>}
-      {!text && messages.length === 0 && !imagePreviews.length && !filePreviews.length && !videoPreviews.length && <div className="home-chat-task-toggle"><span className="selected">{ui[9]}</span><button type="button" onClick={onTaskMode}>{ui[10]}</button></div>}
         {imagePreviews.length > 0 && <div className="home-image-previews">{imagePreviews.map((item, index) => <div className="home-image-preview" key={`${item.name}-${index}`}><img src={item.preview} alt={item.name}/><button onClick={() => onRemoveImage?.(index)} aria-label={copy.removeImage(item.name)}><X size={13}/></button></div>)}</div>}
       {filePreviews.map((file, index) => <div className="home-file-preview" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{file.mimeType} · {(file.bytes / 1024).toFixed(0)} KB · {file.truncated ? 'text truncated at 30,000 characters' : 'text extracted locally'}</small></span><button onClick={() => onRemoveFile?.(index)} aria-label={copy.removeFile(file.name)}><X size={14}/></button></div>)}
       {videoPreviews.map((video, index) => <div className="home-video-preview" key={video.id}><video src={video.src} poster={video.poster} controls playsInline preload="metadata" aria-label={`Preview ${video.name}`}/><span><strong>{video.name}</strong><small>{video.mimeType} · {(video.bytes / 1024 / 1024).toFixed(1)} MB{video.duration ? ` · ${Math.floor(video.duration / 60)}:${String(Math.floor(video.duration % 60)).padStart(2, '0')}` : ''}</small></span><button onClick={() => onRemoveVideo?.(index)} aria-label={copy.removeVideo(video.name)}><X size={14}/></button></div>)}
@@ -196,7 +196,7 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
       <form ref={composer} className="home-ask command-composer" onSubmit={event => { event.preventDefault(); submitText() }}>
         <div className="home-composer-top">
           <button type="button" className={`home-agent-select ${dot !== 'chat' ? 'dot-selected' : ''}`} aria-expanded={dotSelectorOpen} aria-label={dot === 'chat' ? copy.chooseDot : `${selected?.name}. ${copy.chooseDot}`} onClick={() => { dismiss(); setDotSelectorOpen(!dotSelectorOpen) }}><Sparkles size={16}/>{dot === 'chat' && <span>{copy.automatic}</span>}{dot !== 'chat' && <span>{selected?.name.replace(/ Dot$/, '')}</span>}<ChevronDown size={14}/></button>
-          <button type="button" className="home-tools-trigger" aria-expanded={toolsOpen} onClick={() => { setAttachmentsOpen(false); setDotSelectorOpen(false); setModelSelectorOpen(false); setToolsOpen(value => !value) }}><Sparkles size={15}/> {copy.tools}</button>
+          <button type="button" aria-label={copy.tools} className="home-tools-trigger" aria-expanded={toolsOpen} onClick={() => { setAttachmentsOpen(false); setDotSelectorOpen(false); setModelSelectorOpen(false); setToolsOpen(value => !value) }}><Sparkles size={15}/><span>{copy.tools}</span></button>
           {dot !== 'chat' && <button type="button" className="home-active-dot-clear" onClick={() => selectDot('chat')}>{copy.automatic}</button>}
         </div>
         {toolsOpen && <div className="home-tools-menu" role="menu" aria-label={copy.tools}><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); setDotSelectorOpen(true) }}><Bot size={16}/><span><strong>{copy.chooseDot}</strong><small>{copy.routeSpecialist}</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); onTaskMode?.() }}><Sparkles size={16}/><span><strong>{copy.team}</strong><small>{copy.delegate}</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); onAssistant?.() }}><UserRound size={16}/><span><strong>{copy.personal}</strong><small>{copy.personalTools}</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); onHistory?.() }}><Search size={16}/><span><strong>{copy.search}</strong><small>{copy.findChat}</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); setImagePrompt(text.trim()); setImagePanelOpen(true) }}><ImagePlus size={16}/><span><strong>{copy.createImage}</strong><small>{copy.generateImage}</small></span></button></div>}

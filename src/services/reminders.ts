@@ -3,6 +3,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 export type PermissionStatus = { microphone:string; speech:string; notifications:string }
 type ReminderPlugin = {
   permissionStatus():Promise<PermissionStatus>
+  responseCache(input:{clear:boolean}):Promise<{bytes:number}>
+  openSettings():Promise<void>
   downloadAlerts(input:{enabled?:boolean}):Promise<{enabled:boolean}>
   taskCompleted(input:{id:string}):Promise<{submitted:boolean}>
   requestPermission(): Promise<{ granted: boolean }>
@@ -13,6 +15,10 @@ const NativeReminders = registerPlugin<ReminderPlugin>('JarvisNotifications')
 
 export function permissionStatus() {
   return NativeReminders.permissionStatus()
+}
+
+export function openAppSettings() {
+  return NativeReminders.openSettings()
 }
 
 export async function scheduleReminder(id: string, title: string, dueAt: string): Promise<'scheduled' | 'not-native' | 'no-time'> {
@@ -45,4 +51,9 @@ export async function downloadAlerts(enabled?:boolean){
 export async function notifyCompleted(id:string){
   if(!Capacitor.isNativePlatform())return
   if (!(await NativeReminders.taskCompleted({id})).submitted) throw new Error('iOS did not accept the completion alert.')
+}
+
+export async function responseCache(clear=false){
+  if(!Capacitor.isNativePlatform())return 0
+  return (await NativeReminders.responseCache({clear})).bytes
 }

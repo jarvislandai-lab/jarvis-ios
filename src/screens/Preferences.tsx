@@ -1,12 +1,14 @@
+import {ActionButton} from './ActionButton'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
-import { Activity, AudioLines, Bell, Brain, ChevronDown, Cpu, HardDrive, Info, LifeBuoy, Lock, MessageSquareWarning, Workflow as WorkflowIcon, type LucideIcon } from 'lucide-react'
+import { UserRound, Palette, Activity, AudioLines, Bell, Brain, ChevronDown, Cpu, HardDrive, Info, LifeBuoy, Lock, MessageSquareWarning, Workflow as WorkflowIcon, type LucideIcon } from 'lucide-react'
 import { authClient, updateAccount } from '../services/auth'
 import { bounded, defaults, portablePreferences, conversationExport, localeFor, type Preferences } from '../services/preferences'
-import { cancelReminder, requestNotifications, downloadAlerts, permissionStatus, type PermissionStatus } from '../services/reminders'
+import { responseCache, cancelReminder, requestNotifications, downloadAlerts, permissionStatus, openAppSettings, type PermissionStatus } from '../services/reminders'
+import { cacheSizeBytes, clearCacheStorage } from '../services/cache'
 import type { AssistantTask, Workflow } from '../services/assistant-data'
 import type { Conversation } from '../services/types'
 import type { MobileSettings, MobileTheme } from '../services/storage'
@@ -28,6 +30,7 @@ type PanelProps = Props & {
   onAutomation:()=>void
   workflows:Workflow[]
   setWorkflows:(value:Workflow[])=>void
+  resetAppSettings:()=>void
   providers:ReactNode
   downloads:ReactNode
   providerName:string
@@ -55,9 +58,9 @@ const sectionCopy={
   ru:{personal:'Персонализация JARVIS',personalHint:'Язык, стиль, инструкции и память',voice:'Голос и речь',voiceHint:'Распознавание, воспроизведение и прерывание',models:'ИИ и модели',tasks:'Автоматизация и задачи',alerts:'Уведомления',privacy:'Данные и конфиденциальность',privacyHint:'История чатов, временные чаты и сохранённая память',support:'Поддержка',supportHint:'Конфиденциальная диагностика и сведения о приложении',storage:'Хранилище и загрузки',diagnostics:'Диагностика и расширенные настройки',tasksHint:(count:number,workflows:number)=>`${count} открыто · ${workflows} сохранённых сценариев`,storageHint:(value:string)=>`Веб-хранилище · ${value}`,network:'Сеть доступна',offline:'Не в сети',checking:'Проверка разрешения…',requiresPhone:'Требуется приложение для iPhone',ready:'Готово',notReady:'Не проверено'}
 } as const
 const settingsText={
-  en:{microphone:'Microphone',speech:'Speech recognition',phoneSpeech:'Speech recognition and playback require the iPhone app. You can save playback preferences here.',listenNote:'Start listening from the microphone in Chat. iOS asks for access the first time.',recognition:'Recognition language',phoneLanguage:'Use iPhone language',speakingVoice:'Speaking voice',systemVoice:'System voice',previousVoice:'Previous voice unavailable',speed:'Speaking speed',pitch:'Pitch',stop:'Stop playback',preview:'Preview voice',readReplies:'Read chat replies aloud',interrupt:'Interrupt by speaking',manualInterrupt:'You can always interrupt manually during a voice conversation.',appearance:'Appearance',sync:'Sync response preferences',syncNote:'Save or restore language, tone and detail. Other preferences, instructions and memories stay on this device.',save:'Save to account',restore:'Restore from account',modelNote:'Choose the provider and model for your next request. Changes apply until you choose again.',confirmRun:'Confirm each manual run',readOnly:'Only approved, read-only workflows can run. Background automation is unavailable.',manageWorkflows:'Manage workflows and run history',manageTasks:'Manage tasks and due dates',iosPermission:'iOS permission',deniedHelp:'Change denied permissions in iPhone Settings. Turning off scheduled alerts cancels pending alerts for this profile. Re-enabling applies to future schedules.',requestPermission:'Request permission',permissionGranted:'Notification permission granted.',scheduledAlerts:'Scheduled task alerts',completionAlerts:'Task completion alerts',completionOff:'Completion alerts disabled.',completionOn:'Completion alerts enabled.',downloadUnavailable:'Download alert status unavailable.',downloadAlerts:'Model download alerts on this device',downloadOn:'Download alerts enabled.',downloadOff:'Download alerts disabled.',refreshPermissions:'Refresh permissions',phoneAlerts:'The iPhone app can deliver scheduled task, completion and download alerts. This preview cannot request iOS permissions.',temporaryNote:'Temporary chats skip saved history, drafts, memory and custom instructions. Your provider still processes requests.',startTemporary:'Start temporary chat',exportChats:'Export loaded chats as JSON',exportNote:'Includes message text and image IDs. Attachments and temporary conversations are excluded.',manageSessions:'Manage sessions and security',securityNote:'Change your password, sign out other sessions or manage conversation history from your profile. Provider keys use the iOS Keychain.',webStorageNote:'This estimate covers web storage only. iOS manages system models separately.',clearExports:'Clear temporary chat exports older than one hour',diagnosticNote:'Test inference with your selected provider in AI & Models. The connection check below verifies your current session.',checkSupabase:'Check Supabase connection',copyReport:'Copy diagnostic report',reportCopied:'Diagnostics copied without account or chat content. Paste into your support request.',sessionVerified:'Supabase verified this session.',working:'Working…',failed:'Operation failed. Please try again.',resetConfirm:'Reset response preferences and custom instructions on this device? Saved memories will stay unchanged.',resetDone:'Default response preferences restored.'},
-  hy:{microphone:'Խոսափող',speech:'Խոսքի ճանաչում',phoneSpeech:'Խոսքի ճանաչումն ու նվագարկումը պահանջում են iPhone հավելվածը։ Այստեղ կարող եք պահպանել նվագարկման կարգավորումները։',listenNote:'Լսելը սկսեք Զրույցի խոսափողի կոճակով։ iOS-ն առաջին անգամ կխնդրի թույլտվություն։',recognition:'Ճանաչման լեզու',phoneLanguage:'Օգտագործել iPhone-ի լեզուն',speakingVoice:'Խոսքի ձայն',systemVoice:'Համակարգային ձայն',previousVoice:'Նախկին ձայնն անհասանելի է',speed:'Խոսքի արագություն',pitch:'Տոնայնություն',stop:'Դադարեցնել նվագարկումը',preview:'Լսել ձայնի նմուշը',readReplies:'Բարձրաձայն կարդալ զրույցի պատասխանները',interrupt:'Ընդհատել խոսելով',manualInterrupt:'Ձայնային զրույցի ընթացքում միշտ կարող եք ձեռքով ընդհատել։',appearance:'Արտաքին տեսք',sync:'Համաժամացնել պատասխանների կարգավորումները',syncNote:'Պահպանեք կամ վերականգնեք լեզուն, ոճն ու մանրամասնությունը։ Մյուս կարգավորումները, հրահանգներն ու հիշողությունները մնում են այս սարքում։',save:'Պահպանել հաշվում',restore:'Վերականգնել հաշվից',modelNote:'Ընտրեք մատակարարն ու մոդելը հաջորդ հարցման համար։ Ընտրությունը գործում է մինչև այն փոխեք։',confirmRun:'Հաստատել յուրաքանչյուր ձեռքով գործարկումը',readOnly:'Կաշխատեն միայն հաստատված՝ տվյալներ չփոփոխող հոսքերը։ Ֆոնային ավտոմատացումն անհասանելի է։',manageWorkflows:'Կառավարել հոսքերն ու գործարկումների պատմությունը',manageTasks:'Կառավարել առաջադրանքներն ու ժամկետները',iosPermission:'iOS-ի թույլտվություն',deniedHelp:'Մերժված թույլտվությունները փոխեք iPhone-ի Կարգավորումներում։ Պլանավորված ծանուցումներն անջատելը կչեղարկի այս հաշվի սպասող ծանուցումները։ Միացնելը կազդի նոր պլանավորումների վրա։',requestPermission:'Հարցնել թույլտվություն',permissionGranted:'Ծանուցումների թույլտվությունը տրված է։',scheduledAlerts:'Պլանավորված առաջադրանքների ծանուցումներ',completionAlerts:'Առաջադրանքի ավարտի ծանուցումներ',completionOff:'Ավարտի ծանուցումներն անջատված են։',completionOn:'Ավարտի ծանուցումները միացված են։',downloadUnavailable:'Ներբեռնման ծանուցումների վիճակն անհասանելի է։',downloadAlerts:'Մոդելի ներբեռնման ծանուցումներ այս սարքում',downloadOn:'Ներբեռնման ծանուցումները միացված են։',downloadOff:'Ներբեռնման ծանուցումներն անջատված են։',refreshPermissions:'Թարմացնել թույլտվությունները',phoneAlerts:'iPhone հավելվածը կարող է ուղարկել պլանավորված առաջադրանքների, ավարտի և ներբեռնման ծանուցումներ։ Այս նախադիտումը չի կարող հարցնել iOS-ի թույլտվությունները։',temporaryNote:'Ժամանակավոր զրույցները չեն պահում պատմությունը, սևագրերը, հիշողությունը կամ անհատական հրահանգները։ Հարցումները մշակվում են մատակարարի կողմից։',startTemporary:'Սկսել ժամանակավոր զրույց',exportChats:'Արտահանել բեռնված զրույցները JSON-ով',exportNote:'Ներառում է հաղորդագրությունների տեքստն ու պատկերների ID-ները։ Կցորդներն ու ժամանակավոր զրույցները չեն ներառվում։',manageSessions:'Կառավարել նիստերն ու անվտանգությունը',securityNote:'Փոխեք գաղտնաբառը, դուրս եկեք մյուս նիստերից կամ կառավարեք պատմությունը պրոֆիլից։ Մատակարարների բանալիները պահվում են iOS Keychain-ում։',webStorageNote:'Այս գնահատումը վերաբերում է միայն վեբ պահոցին։ iOS-ը համակարգային մոդելները կառավարում է առանձին։',clearExports:'Մաքրել մեկ ժամից հին ժամանակավոր արտահանումները',diagnosticNote:'AI և մոդելներ բաժնում փորձարկեք ընտրված մատակարարին։ Ստորև կապի ստուգումը հաստատում է ընթացիկ նիստը։',checkSupabase:'Ստուգել Supabase կապը',copyReport:'Պատճենել ախտորոշման հաշվետվությունը',reportCopied:'Ախտորոշման տվյալները պատճենվեցին՝ առանց հաշվի կամ զրույցի բովանդակության։ Կցեք դրանք աջակցության հարցմանը։',sessionVerified:'Supabase-ը հաստատեց այս նիստը։',working:'Կատարվում է…',failed:'Չհաջողվեց։ Խնդրում ենք կրկին փորձել։',resetConfirm:'Վերակայե՞լ պատասխանների կարգավորումները և անհատական հրահանգներն այս սարքում։ Պահպանված հիշողությունները կմնան անփոփոխ։',resetDone:'Պատասխանների կարգավորումները վերականգնվեցին։'},
-  ru:{microphone:'Микрофон',speech:'Распознавание речи',phoneSpeech:'Для распознавания речи и воспроизведения нужно приложение для iPhone. Здесь можно сохранить настройки воспроизведения.',listenNote:'Начните запись кнопкой микрофона в чате. При первом запуске iOS запросит доступ.',recognition:'Язык распознавания',phoneLanguage:'Язык iPhone',speakingVoice:'Голос озвучивания',systemVoice:'Системный голос',previousVoice:'Предыдущий голос недоступен',speed:'Скорость речи',pitch:'Высота тона',stop:'Остановить воспроизведение',preview:'Прослушать голос',readReplies:'Озвучивать ответы в чате',interrupt:'Прерывать голосом',manualInterrupt:'Во время голосового разговора можно прервать ответ вручную.',appearance:'Оформление',sync:'Синхронизировать настройки ответов',syncNote:'Сохраните или восстановите язык, стиль и подробность. Остальные настройки, инструкции и память останутся на этом устройстве.',save:'Сохранить в аккаунте',restore:'Восстановить из аккаунта',modelNote:'Выберите провайдера и модель для следующего запроса. Выбор действует, пока вы его не измените.',confirmRun:'Подтверждать каждый запуск вручную',readOnly:'Работают только одобренные сценарии без изменения данных. Фоновая автоматизация недоступна.',manageWorkflows:'Управлять сценариями и историей запусков',manageTasks:'Управлять задачами и сроками',iosPermission:'Разрешение iOS',deniedHelp:'Измените отклонённые разрешения в настройках iPhone. Отключение запланированных уведомлений отменяет ожидающие уведомления профиля. Повторное включение действует для новых расписаний.',requestPermission:'Запросить разрешение',permissionGranted:'Разрешение на уведомления получено.',scheduledAlerts:'Уведомления о запланированных задачах',completionAlerts:'Уведомления о завершении задач',completionOff:'Уведомления о завершении отключены.',completionOn:'Уведомления о завершении включены.',downloadUnavailable:'Статус уведомлений о загрузке недоступен.',downloadAlerts:'Уведомления о загрузке модели на этом устройстве',downloadOn:'Уведомления о загрузке включены.',downloadOff:'Уведомления о загрузке отключены.',refreshPermissions:'Обновить разрешения',phoneAlerts:'Приложение для iPhone может отправлять уведомления о задачах, завершении и загрузках. В этой версии нельзя запросить разрешения iOS.',temporaryNote:'Временные чаты не сохраняют историю, черновики, память и пользовательские инструкции. Провайдер всё равно обрабатывает запросы.',startTemporary:'Начать временный чат',exportChats:'Экспортировать загруженные чаты в JSON',exportNote:'Включает текст сообщений и ID изображений. Вложения и временные чаты исключены.',manageSessions:'Управлять сеансами и безопасностью',securityNote:'Измените пароль, завершите другие сеансы или управляйте историей в профиле. Ключи провайдеров хранятся в iOS Keychain.',webStorageNote:'Оценка касается только веб-хранилища. Системные модели отдельно управляются iOS.',clearExports:'Удалить временные экспорты старше часа',diagnosticNote:'Проверьте выбранного провайдера в разделе «ИИ и модели». Проверка ниже подтверждает текущий сеанс.',checkSupabase:'Проверить соединение Supabase',copyReport:'Скопировать отчёт диагностики',reportCopied:'Диагностика скопирована без данных аккаунта и чатов. Приложите её к обращению в поддержку.',sessionVerified:'Supabase подтвердил этот сеанс.',working:'Выполняется…',failed:'Не удалось выполнить. Попробуйте ещё раз.',resetConfirm:'Сбросить настройки ответов и пользовательские инструкции на этом устройстве? Сохранённая память не изменится.',resetDone:'Настройки ответов восстановлены.'}
+  en:{microphone:'Microphone',speech:'Speech recognition',phoneSpeech:'Speech recognition and playback require the iPhone app. You can save playback preferences here.',listenNote:'Start listening from the microphone in Chat. iOS asks for access the first time.',recognition:'Recognition language',phoneLanguage:'Use iPhone language',speakingVoice:'Speaking voice',systemVoice:'System voice',previousVoice:'Previous voice unavailable',speed:'Speaking speed',pitch:'Pitch',stop:'Stop playback',preview:'Preview voice',readReplies:'Read chat replies aloud',interrupt:'Interrupt by speaking',manualInterrupt:'You can always interrupt manually during a voice conversation.',appearance:'Appearance',reduceMotion:'Reduce motion',haptics:'Tactile feedback',contrast:'Increase contrast',textSize:'Text size',sync:'Sync response preferences',syncNote:'Save or restore language, tone and detail. Other preferences, instructions and memories stay on this device.',save:'Save to account',restore:'Restore from account',modelNote:'Choose the provider and model for your next request. Changes apply until you choose again.',confirmRun:'Confirm each manual run',readOnly:'Only approved, read-only workflows can run. Background automation is unavailable.',manageWorkflows:'Manage workflows and run history',manageTasks:'Manage tasks and due dates',iosPermission:'iOS permission',deniedHelp:'Change denied permissions in iPhone Settings. Turning off scheduled alerts cancels pending alerts for this profile. Re-enabling applies to future schedules.',requestPermission:'Request permission',permissionGranted:'Notification permission granted.',scheduledAlerts:'Scheduled task alerts',completionAlerts:'Task completion alerts',completionOff:'Completion alerts disabled.',completionOn:'Completion alerts enabled.',downloadUnavailable:'Download alert status unavailable.',downloadAlerts:'Model download alerts on this device',downloadOn:'Download alerts enabled.',downloadOff:'Download alerts disabled.',refreshPermissions:'Refresh permissions',phoneAlerts:'The iPhone app can deliver scheduled task, completion and download alerts. This preview cannot request iOS permissions.',temporaryNote:'Temporary chats skip saved history, drafts, memory and custom instructions. Your provider still processes requests.',startTemporary:'Start temporary chat',exportChats:'Export loaded chats as JSON',exportNote:'Includes message text and image IDs. Attachments and temporary conversations are excluded.',manageSessions:'Manage sessions and security',securityNote:'Change your password, sign out other sessions or manage conversation history from your profile. Provider keys use the iOS Keychain.',webStorageNote:'This estimate covers web storage only. iOS manages system models separately.',clearExports:'Clear temporary chat exports older than one hour',diagnosticNote:'Test inference with your selected provider in AI & Models. The connection check below verifies your current session.',checkSupabase:'Check Supabase connection',copyReport:'Copy diagnostic report',reportCopied:'Diagnostics copied without account or chat content. Paste into your support request.',sessionVerified:'Supabase verified this session.',working:'Working…',failed:'Operation failed. Please try again.',resetConfirm:'Reset response preferences and custom instructions on this device? Saved memories will stay unchanged.',resetDone:'Default response preferences restored.'},
+  hy:{microphone:'Խոսափող',speech:'Խոսքի ճանաչում',phoneSpeech:'Խոսքի ճանաչումն ու նվագարկումը պահանջում են iPhone հավելվածը։ Այստեղ կարող եք պահպանել նվագարկման կարգավորումները։',listenNote:'Լսելը սկսեք Զրույցի խոսափողի կոճակով։ iOS-ն առաջին անգամ կխնդրի թույլտվություն։',recognition:'Ճանաչման լեզու',phoneLanguage:'Օգտագործել iPhone-ի լեզուն',speakingVoice:'Խոսքի ձայն',systemVoice:'Համակարգային ձայն',previousVoice:'Նախկին ձայնն անհասանելի է',speed:'Խոսքի արագություն',pitch:'Տոնայնություն',stop:'Դադարեցնել նվագարկումը',preview:'Լսել ձայնի նմուշը',readReplies:'Բարձրաձայն կարդալ զրույցի պատասխանները',interrupt:'Ընդհատել խոսելով',manualInterrupt:'Ձայնային զրույցի ընթացքում միշտ կարող եք ձեռքով ընդհատել։',appearance:'Արտաքին տեսք',reduceMotion:'Նվազեցնել շարժումը',haptics:'Շոշափելի արձագանք',contrast:'Բարձրացնել հակադրությունը',textSize:'Տեքստի չափը',sync:'Համաժամացնել պատասխանների կարգավորումները',syncNote:'Պահպանեք կամ վերականգնեք լեզուն, ոճն ու մանրամասնությունը։ Մյուս կարգավորումները, հրահանգներն ու հիշողությունները մնում են այս սարքում։',save:'Պահպանել հաշվում',restore:'Վերականգնել հաշվից',modelNote:'Ընտրեք մատակարարն ու մոդելը հաջորդ հարցման համար։ Ընտրությունը գործում է մինչև այն փոխեք։',confirmRun:'Հաստատել յուրաքանչյուր ձեռքով գործարկումը',readOnly:'Կաշխատեն միայն հաստատված՝ տվյալներ չփոփոխող հոսքերը։ Ֆոնային ավտոմատացումն անհասանելի է։',manageWorkflows:'Կառավարել հոսքերն ու գործարկումների պատմությունը',manageTasks:'Կառավարել առաջադրանքներն ու ժամկետները',iosPermission:'iOS-ի թույլտվություն',deniedHelp:'Մերժված թույլտվությունները փոխեք iPhone-ի Կարգավորումներում։ Պլանավորված ծանուցումներն անջատելը կչեղարկի այս հաշվի սպասող ծանուցումները։ Միացնելը կազդի նոր պլանավորումների վրա։',requestPermission:'Հարցնել թույլտվություն',permissionGranted:'Ծանուցումների թույլտվությունը տրված է։',scheduledAlerts:'Պլանավորված առաջադրանքների ծանուցումներ',completionAlerts:'Առաջադրանքի ավարտի ծանուցումներ',completionOff:'Ավարտի ծանուցումներն անջատված են։',completionOn:'Ավարտի ծանուցումները միացված են։',downloadUnavailable:'Ներբեռնման ծանուցումների վիճակն անհասանելի է։',downloadAlerts:'Մոդելի ներբեռնման ծանուցումներ այս սարքում',downloadOn:'Ներբեռնման ծանուցումները միացված են։',downloadOff:'Ներբեռնման ծանուցումներն անջատված են։',refreshPermissions:'Թարմացնել թույլտվությունները',phoneAlerts:'iPhone հավելվածը կարող է ուղարկել պլանավորված առաջադրանքների, ավարտի և ներբեռնման ծանուցումներ։ Այս նախադիտումը չի կարող հարցնել iOS-ի թույլտվությունները։',temporaryNote:'Ժամանակավոր զրույցները չեն պահում պատմությունը, սևագրերը, հիշողությունը կամ անհատական հրահանգները։ Հարցումները մշակվում են մատակարարի կողմից։',startTemporary:'Սկսել ժամանակավոր զրույց',exportChats:'Արտահանել բեռնված զրույցները JSON-ով',exportNote:'Ներառում է հաղորդագրությունների տեքստն ու պատկերների ID-ները։ Կցորդներն ու ժամանակավոր զրույցները չեն ներառվում։',manageSessions:'Կառավարել նիստերն ու անվտանգությունը',securityNote:'Փոխեք գաղտնաբառը, դուրս եկեք մյուս նիստերից կամ կառավարեք պատմությունը պրոֆիլից։ Մատակարարների բանալիները պահվում են iOS Keychain-ում։',webStorageNote:'Այս գնահատումը վերաբերում է միայն վեբ պահոցին։ iOS-ը համակարգային մոդելները կառավարում է առանձին։',clearExports:'Մաքրել մեկ ժամից հին ժամանակավոր արտահանումները',diagnosticNote:'AI և մոդելներ բաժնում փորձարկեք ընտրված մատակարարին։ Ստորև կապի ստուգումը հաստատում է ընթացիկ նիստը։',checkSupabase:'Ստուգել Supabase կապը',copyReport:'Պատճենել ախտորոշման հաշվետվությունը',reportCopied:'Ախտորոշման տվյալները պատճենվեցին՝ առանց հաշվի կամ զրույցի բովանդակության։ Կցեք դրանք աջակցության հարցմանը։',sessionVerified:'Supabase-ը հաստատեց այս նիստը։',working:'Կատարվում է…',failed:'Չհաջողվեց։ Խնդրում ենք կրկին փորձել։',resetConfirm:'Վերակայե՞լ պատասխանների կարգավորումները և անհատական հրահանգներն այս սարքում։ Պահպանված հիշողությունները կմնան անփոփոխ։',resetDone:'Պատասխանների կարգավորումները վերականգնվեցին։'},
+  ru:{microphone:'Микрофон',speech:'Распознавание речи',phoneSpeech:'Для распознавания речи и воспроизведения нужно приложение для iPhone. Здесь можно сохранить настройки воспроизведения.',listenNote:'Начните запись кнопкой микрофона в чате. При первом запуске iOS запросит доступ.',recognition:'Язык распознавания',phoneLanguage:'Язык iPhone',speakingVoice:'Голос озвучивания',systemVoice:'Системный голос',previousVoice:'Предыдущий голос недоступен',speed:'Скорость речи',pitch:'Высота тона',stop:'Остановить воспроизведение',preview:'Прослушать голос',readReplies:'Озвучивать ответы в чате',interrupt:'Прерывать голосом',manualInterrupt:'Во время голосового разговора можно прервать ответ вручную.',appearance:'Оформление',reduceMotion:'Уменьшить движение',haptics:'Тактильная отдача',contrast:'Повысить контрастность',textSize:'Размер текста',sync:'Синхронизировать настройки ответов',syncNote:'Сохраните или восстановите язык, стиль и подробность. Остальные настройки, инструкции и память останутся на этом устройстве.',save:'Сохранить в аккаунте',restore:'Восстановить из аккаунта',modelNote:'Выберите провайдера и модель для следующего запроса. Выбор действует, пока вы его не измените.',confirmRun:'Подтверждать каждый запуск вручную',readOnly:'Работают только одобренные сценарии без изменения данных. Фоновая автоматизация недоступна.',manageWorkflows:'Управлять сценариями и историей запусков',manageTasks:'Управлять задачами и сроками',iosPermission:'Разрешение iOS',deniedHelp:'Измените отклонённые разрешения в настройках iPhone. Отключение запланированных уведомлений отменяет ожидающие уведомления профиля. Повторное включение действует для новых расписаний.',requestPermission:'Запросить разрешение',permissionGranted:'Разрешение на уведомления получено.',scheduledAlerts:'Уведомления о запланированных задачах',completionAlerts:'Уведомления о завершении задач',completionOff:'Уведомления о завершении отключены.',completionOn:'Уведомления о завершении включены.',downloadUnavailable:'Статус уведомлений о загрузке недоступен.',downloadAlerts:'Уведомления о загрузке модели на этом устройстве',downloadOn:'Уведомления о загрузке включены.',downloadOff:'Уведомления о загрузке отключены.',refreshPermissions:'Обновить разрешения',phoneAlerts:'Приложение для iPhone может отправлять уведомления о задачах, завершении и загрузках. В этой версии нельзя запросить разрешения iOS.',temporaryNote:'Временные чаты не сохраняют историю, черновики, память и пользовательские инструкции. Провайдер всё равно обрабатывает запросы.',startTemporary:'Начать временный чат',exportChats:'Экспортировать загруженные чаты в JSON',exportNote:'Включает текст сообщений и ID изображений. Вложения и временные чаты исключены.',manageSessions:'Управлять сеансами и безопасностью',securityNote:'Измените пароль, завершите другие сеансы или управляйте историей в профиле. Ключи провайдеров хранятся в iOS Keychain.',webStorageNote:'Оценка касается только веб-хранилища. Системные модели отдельно управляются iOS.',clearExports:'Удалить временные экспорты старше часа',diagnosticNote:'Проверьте выбранного провайдера в разделе «ИИ и модели». Проверка ниже подтверждает текущий сеанс.',checkSupabase:'Проверить соединение Supabase',copyReport:'Скопировать отчёт диагностики',reportCopied:'Диагностика скопирована без данных аккаунта и чатов. Приложите её к обращению в поддержку.',sessionVerified:'Supabase подтвердил этот сеанс.',working:'Выполняется…',failed:'Не удалось выполнить. Попробуйте ещё раз.',resetConfirm:'Сбросить настройки ответов и пользовательские инструкции на этом устройстве? Сохранённая память не изменится.',resetDone:'Настройки ответов восстановлены.'}
 } as const
 const supportCopy={
   en:{report:'Prepare a report for support',reportNote:'Copies app version, platform, network, storage and provider status. Chat content, account details and credentials are excluded.',helpUnavailable:'A hosted Help Center is not configured in this build.',about:'About JARVIS',version:'Version',platform:'Platform',history:(count:number)=>`${count} saved ${count===1?'conversation':'conversations'}`,memory:'Review saved memory',publicLinks:'Public conversation links are not available in this build.'},
@@ -99,10 +102,10 @@ export function Choices(props:Props) {
   </>
 }
 
-type Section = 'personal'|'voice'|'models'|'tasks'|'alerts'|'privacy'|'support'|'storage'|'diagnostics'
+type Section = 'account'|'appearance'|'personal'|'voice'|'models'|'tasks'|'alerts'|'privacy'|'support'|'storage'|'diagnostics'
 type Result = {section:Section; message:string; error?:boolean}
 function Group({id,icon:Icon,title,hint,result,children}:{id:Section;icon:LucideIcon;title:string;hint:string;result?:Result;children:ReactNode}) {
-  return <details className="control-section" data-group={id} open={id==='personal'||undefined}>
+  return <details className="control-section" data-group={id}>
     <summary>
       <span className="control-icon"><Icon size={21} aria-hidden/></span>
       <span><strong>{title}</strong><small>{hint}</small></span>
@@ -189,6 +192,8 @@ export function PreferencesPanel(props:PanelProps) {
   const [downloads,setDownloads]=useState<boolean>()
   const [permissions,setPermissions]=useState<PermissionStatus>()
   const [storage,setStorage]=useState(locale==='hy'?'Անհասանելի':locale==='ru'?'Недоступно':'Unavailable')
+  const measureCache=async()=> (await responseCache())+(await cacheSizeBytes())
+  const [cacheSize,setCacheSize]=useState<number|null>()
   const [status,setStatus]=useState<Result>()
   const [working,setWorking]=useState(false)
   const [diagnosis,setDiagnosis]=useState('Not checked')
@@ -212,6 +217,7 @@ export function PreferencesPanel(props:PanelProps) {
     refresh()
     if(native)void bounded(App.getInfo()).then(info=>setVersion(info.version+' ('+info.build+')')).catch(()=>setVersion('Unavailable'))
     void navigator.storage?.estimate?.().then(info=>{if(info.usage!==undefined)setStorage((info.usage/1048576).toFixed(1)+' MB')}).catch(()=>setStorage('Unavailable'))
+    void measureCache().then(bytes=>{if(mounted.current)setCacheSize(bytes)}).catch(()=>{if(mounted.current)setCacheSize(null)})
     return ()=>{
       mounted.current=false
       readId.current++
@@ -220,14 +226,16 @@ export function PreferencesPanel(props:PanelProps) {
     }
   },[])
   const run=async(section:Section,fn:()=>Promise<string>)=>{
-    if(busy.current)return
+    if(busy.current)return false
     busy.current=true
     setWorking(true);setStatus({section,message:ui.working})
     try {
       const message=await fn()
       if(mounted.current)setStatus({section,message})
+      return true
     } catch (e) {
       if(mounted.current)setStatus({section,error:true,message:e instanceof Error?e.message:ui.failed})
+      return false
     } finally {
       busy.current=false
       if(mounted.current)setWorking(false)
@@ -256,17 +264,32 @@ export function PreferencesPanel(props:PanelProps) {
     change({language,style,detail,format,personality,instructions})
     setStatus({section:'personal',message:ui.resetDone})
   }
+  const copy={
+    en:['Account','Appearance & Motion','Behavior & Notifications','Data & Cache','Privacy & Permissions','About','Reset preferences','Reset appearance, responses, custom instructions, model selection and voice? Chats, connections, memory and scheduled reminders are kept.','Preferences reset.','Cached files','Clear cache','Clear cached files? Chats, attachments, and account data will stay in place.','Cache cleared.','Open iPhone Settings'],
+    hy:['Հաշիվ','Տեսք և շարժում','Վարք և ծանուցումներ','Տվյալներ և քեշ','Գաղտնիություն և թույլտվություններ','Հավելվածի մասին','Վերակայել կարգավորումները','Վերակայե՞լ տեսքը, պատասխանները, հրահանգները, մոդելն ու ձայնը։ Զրույցները, կապերը, հիշողությունն ու հիշեցումները կպահվեն։','Կարգավորումները վերակայվեցին։','Քեշ','Մաքրել քեշը','Մաքրե՞լ քեշը։ Զրույցներն ու կցված ֆայլերը կպահվեն։','Քեշը մաքրվեց։','Բացել iPhone-ի կարգավորումները'],
+    ru:['Аккаунт','Оформление и движение','Поведение и уведомления','Данные и кеш','Конфиденциальность и разрешения','О приложении','Сбросить настройки','Сбросить оформление, ответы, инструкции, модель и голос? Чаты, подключения, память и напоминания сохранятся.','Настройки сброшены.','Кеш','Очистить кеш','Очистить кеш? Чаты и вложения сохранятся.','Кеш очищен.','Открыть настройки iPhone']
+  }[locale]
   const ready=props.providerReady?'Ready':'Not verified'
   const report=['JARVIS '+version,Capacitor.getPlatform(),network?'Network detected':'Offline','Web storage '+storage,'Supabase '+diagnosis,props.providerName+' · '+ready]
   const active=props.tasks.filter(t=>!t.completed).length
 
   return <section className="preferences">
-    <Group id="personal" icon={Brain} title={sections.personal} hint={sections.personalHint} result={status}>
-      <ReplyChoices {...props} locale={locale}/>
+    <Group id="account" icon={UserRound} title={copy[0]} hint={ui.manageSessions}>
+      <button data-variant="glass" onClick={props.openAccount}>{ui.manageSessions}</button>
+      <small>{ui.securityNote}</small>
+    </Group>
+    <Group id="appearance" icon={Palette} title={copy[1]} hint={ui.textSize+' · '+Math.round(p.scale*100)+'%'}>
       <label>{text.theme}<select value={props.theme} onChange={e=>props.setTheme(e.target.value as MobileTheme)}>
         <option value="system">{text.system}</option><option value="midnight">{text.dark}</option><option value="light">{text.light}</option>
         {['blue','violet','cyan','glass','minimal'].map(value=><option key={value} value={value}>{text[value as keyof typeof text]}</option>)}
       </select></label>
+      <Switch checked={p.reduced} onChange={()=>change({reduced:!p.reduced})}>{ui.reduceMotion}</Switch>
+      <Switch checked={p.haptics} onChange={()=>change({haptics:!p.haptics})}>{ui.haptics}</Switch>
+      <Switch checked={p.contrast} onChange={()=>change({contrast:!p.contrast})}>{ui.contrast}</Switch>
+      <label>{ui.textSize}<input type="range" min="1" max="1.6" step="0.1" value={p.scale} onChange={e=>change({scale:Number(e.target.value)})}/></label>
+    </Group>
+    <Group id="personal" icon={Brain} title={sections.personal} hint={sections.personalHint} result={status}>
+      <ReplyChoices {...props} locale={locale}/>
       <label>{text.personality}<select value={p.personality} onChange={e=>change({personality:e.target.value})}>
         <Options values={['balanced','coach','analyst','creative']} labels={text}/>
       </select></label>
@@ -312,10 +335,11 @@ export function PreferencesPanel(props:PanelProps) {
       <button onClick={props.onAutomation}>{ui.manageWorkflows}</button>
       <button onClick={props.onTasks}>{ui.manageTasks}</button>
     </Group>
-    <Group id="alerts" icon={Bell} title={sections.alerts} hint={native?permissions?.notifications??sections.checking:sections.requiresPhone} result={status}>
+    <Group id="alerts" icon={Bell} title={copy[2]} hint={native?permissions?.notifications??sections.checking:sections.requiresPhone} result={status}>
       {native?<><p>{ui.iosPermission} · {permissions?.notifications??'Unavailable'}</p>
         <small>{ui.deniedHelp}</small>
         {permissions?.notifications!=='Allowed'&&permissions?.notifications!=='Denied'&&<button disabled={working} onClick={()=>void run('alerts',async()=>{await requestNotifications();return ui.permissionGranted})}>{ui.requestPermission}</button>}
+        <button disabled={working} onClick={()=>void run('alerts',async()=>{await openAppSettings();return copy[13]})}>{copy[13]}</button>
         <Switch disabled={working} checked={p.reminders} onChange={()=>void run('alerts',notifications)}>{ui.scheduledAlerts}</Switch>
         <Switch disabled={working} checked={p.completionAlerts} onChange={()=>void run('alerts',async()=>{
           if(!p.completionAlerts)await requestNotifications()
@@ -331,7 +355,7 @@ export function PreferencesPanel(props:PanelProps) {
         <button disabled={working} onClick={()=>void refreshPermissions()}>{ui.refreshPermissions}</button>
       </>:<p>{ui.phoneAlerts}</p>}
     </Group>
-    <Group id="privacy" icon={Lock} title={sections.privacy} hint={sections.privacyHint} result={status}>
+    <Group id="privacy" icon={Lock} title={copy[4]} hint={sections.privacyHint} result={status}>
       <p>{support.history(props.items.length)}</p>
       <p>{ui.temporaryNote}</p>
       <button onClick={props.onTemporary}>{ui.startTemporary}</button>
@@ -339,10 +363,10 @@ export function PreferencesPanel(props:PanelProps) {
       <p>{ui.exportNote}</p>
       <button className="settings-icon-row" onClick={props.onManage}><Brain size={17} aria-hidden/>{support.memory}</button>
       <p className="settings-availability-note">{support.publicLinks}</p>
-      <button onClick={props.openAccount}>{ui.manageSessions}</button>
+      <button data-variant="glass" onClick={props.openAccount}>{ui.manageSessions}</button>
       <small>{ui.securityNote}</small>
     </Group>
-    <Group id="support" icon={LifeBuoy} title={sections.support} hint={sections.supportHint} result={status}>
+    <Group id="support" icon={LifeBuoy} title={copy[5]} hint={sections.supportHint} result={status}>
       <button className="settings-icon-row" disabled={working} onClick={()=>void run('support',async()=>{
         await navigator.clipboard.writeText(report.join(' / '))
         return ui.reportCopied
@@ -351,8 +375,16 @@ export function PreferencesPanel(props:PanelProps) {
       <p className="settings-availability-note">{support.helpUnavailable}</p>
       <div className="settings-about-row"><Info size={19} aria-hidden/><div><strong>{support.about}</strong><span>{support.version} {version}</span><span>{support.platform} · {Capacitor.getPlatform()}</span></div></div>
     </Group>
-    <Group id="storage" icon={HardDrive} title={sections.storage} hint={sections.storageHint(storage)} result={status}>
+    <Group id="storage" icon={HardDrive} title={copy[3]} hint={sections.storageHint(storage)} result={status}>
       <p>{ui.webStorageNote}</p>
+      <p>{copy[9]} · {cacheSize===undefined?'…':cacheSize===null?'—':cacheSize<1024?cacheSize+' B':(cacheSize/1024).toFixed(1)+' KB'}</p>
+      <ActionButton variant="destructive" haptics={p.haptics} disabled={working||!cacheSize} confirmText={copy[11]} action={()=>run('storage',async()=>{
+        await clearCacheStorage()
+        await responseCache(true)
+        const remaining=await measureCache()
+        if(mounted.current)setCacheSize(remaining)
+        return copy[12]
+      })}>{copy[10]}</ActionButton>
       {props.downloads}
       {native&&<button disabled={working} onClick={()=>void run('storage',clearExports)}>{ui.clearExports}</button>}
     </Group>
@@ -365,6 +397,10 @@ export function PreferencesPanel(props:PanelProps) {
         setDiagnosis('Verified in '+Math.round(performance.now()-started)+' ms')
         return ui.sessionVerified
       })}>{ui.checkSupabase}</button>
+      <ActionButton haptics={p.haptics} variant="destructive" disabled={working} confirmText={copy[7]} action={()=>run('diagnostics',async()=>{
+        props.resetAppSettings()
+        return copy[8]
+      })}>{copy[6]}</ActionButton>
     </Group>
   </section>
 }

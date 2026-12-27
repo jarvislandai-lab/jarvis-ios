@@ -46,6 +46,17 @@ test('Settings voice controls persist the chosen native voice and expose actual 
   assert.match(panel, /Speaking voice/)
 })
 
+test('Settings exposes confirmed all-preferences reset, measured cache cleanup, and iOS notification settings handoff', () => {
+  assert.match(panel, /resetAppSettings:\s*\(\)=>void/)
+  assert.match(panel, /confirmText=\{copy\[7\]\}[\s\S]*props\.resetAppSettings\(\)/)
+  assert.match(panel, /cacheSizeBytes\(\)/)
+  assert.match(panel, /clearCacheStorage\(\)/)
+  assert.match(panel, /Chats, attachments, and account data will stay in place/)
+  assert.match(panel, /openAppSettings\(\)/)
+  for (const key of ['reduceMotion','haptics','contrast','textSize']) assert.match(panel,new RegExp(`${key}:'[^']+'`))
+  assert.match(panel, /type="range" min="1" max="1\.6"/)
+})
+
 test('Personalization controls are localized in supported app languages and use compact accessible form spacing', () => {
   assert.match(panel, /personalizationCopy\s*=\s*\{[\s\S]*?en:\s*\{[\s\S]*?hy:\s*\{[\s\S]*?ru:\s*\{/)
   assert.match(panel, /sectionCopy\s*=\s*\{[\s\S]*?en:\s*\{[\s\S]*?hy:\s*\{[\s\S]*?ru:\s*\{/)

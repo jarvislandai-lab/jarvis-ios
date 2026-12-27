@@ -1,0 +1,100 @@
+:root {
+  --snappy: 230ms cubic-bezier(.19,.91,.31,1.24);
+  --smooth: 210ms cubic-bezier(.2,.7,.25,1);
+  --gentle: 340ms cubic-bezier(.24,.68,.27,1);
+  --drawer-spring: 285ms cubic-bezier(.18,.88,.28,1.02);
+}
+#root .mobile-shell { --progress:0 }
+#root .mobile-shell.drawer-open { --progress:1 }
+#root .mobile-shell:is(.drawer-open,[data-drag]) > :is(main,.mobile-header) {
+  transform:translateX(calc(24px * var(--progress))) scale(calc(1 - .018 * var(--progress)));
+}
+#root .mobile-shell > :is(main,.mobile-header) { transition:transform var(--drawer-spring) }
+#root dialog.jarvis-drawer-backdrop {
+  display:block; overflow:hidden; backdrop-filter:none; animation:none;
+  background:rgb(2 7 18 / calc(.38 * var(--progress))); transition:background-color var(--drawer-spring);
+}
+#root dialog.jarvis-drawer-backdrop:not([open]) { display:block; pointer-events:none }
+#root dialog .jarvis-drawer {
+  animation:none; transform:translate3d(calc((var(--progress) - 1) * 100%),0,0);
+  transition:transform var(--drawer-spring); padding:env(safe-area-inset-top) 14px 0 max(14px,env(safe-area-inset-left));
+}
+#root .mobile-shell[data-drag] :is(.jarvis-drawer-backdrop,.jarvis-drawer,main,.mobile-header) { transition:none }
+#root .jarvis-drawer-foot { position:sticky; bottom:0; z-index:4; background:var(--base);padding-bottom:var(--bottom) }
+#root .drawer-identity strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#root .drawer-list-label {font-size:var(--caption)}
+#root .drawer-chat-row.active::before {content:"";position:absolute;inset:18% auto 18% 0;width:3px;border-radius:4px;background:var(--accent);animation:reveal var(--smooth)}
+#root .settings-sheet {
+  padding:0; width:min(620px,100%); max-width:100%; height:calc(100% - env(safe-area-inset-top) - 12px);
+  max-height:100%; margin:auto auto 0; border:1px solid var(--line); border-radius:26px 26px 0 0;
+  background:var(--base);color:var(--ink);overscroll-behavior:contain;animation:reveal var(--gentle)
+}
+.settings-sheet::backdrop {background:#03081466}
+#root .settings-page {padding:0 max(14px,env(safe-area-inset-right)) var(--bottom) max(14px,env(safe-area-inset-left));animation:none}
+#root .settings-page>header {display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:2;background:var(--base);padding:10px 0}
+#root .settings-page h1 {margin:0}
+#root .settings-page .preferences {margin-top:0;grid-template-columns:minmax(0,1fr);gap:8px}
+#root .preferences .control-body>label.switch-line {display:flex;justify-content:space-between;font-size:var(--body-size)}
+#root .switch-line input {flex:none;appearance:none;width:46px;height:28px;border-radius:20px;background:var(--line);padding:3px}
+#root .switch-line input:checked {background:var(--action)}
+#root .switch-line input::before {display:block;content:"";border-radius:50%;width:22px;height:22px;background:white;transition:transform var(--snappy)}
+#root .switch-line input:checked::before {transform:translateX(18px)}
+#root .preferences .control-section summary strong {font-size:var(--body-size)}
+#root .preferences .control-body :is(select,textarea,input) {color:var(--ink)}
+#root :is(button[data-variant],.mobile-secondary-action) {border:1px solid var(--line);border-radius:14px;background:var(--tile);color:var(--ink);min-height:44px;padding:10px;display:flex;align-items:center}
+#root button[data-variant=primary] {background:var(--action);color:white}
+#root button[data-variant=icon] {border-radius:50%;width:44px;justify-content:center}
+#root button[data-variant=glass] {border-radius:99px;background:color-mix(in srgb,var(--tile) 78%,transparent)}
+#root button[data-variant=destructive] {color:var(--danger);justify-content:space-between;padding-right:38px;position:relative}
+#root button[data-variant] svg {position:absolute;right:10px;width:20px}
+#root button[data-variant=icon] svg {position:static}
+#root button:disabled {opacity:.56}
+#root button[data-variant]:disabled:has(svg) {opacity:1}
+#root .working-symbol {animation:working .85s infinite}
+#root .done-symbol {animation:pop var(--snappy)}
+#root :is(.drawer-history-empty,.settings-result,.home-inline-thinking,[role=alert],.voice-screen) {animation:reveal var(--smooth)}
+@keyframes reveal {from {opacity:0;translate:0 6px}}
+@keyframes working {to {rotate:360deg}}
+@keyframes pop {from {scale:.7;opacity:.3} 70% {scale:1.12}}
+#root button:not(:disabled) {transition:scale var(--snappy),filter var(--smooth),background-color var(--smooth),box-shadow var(--smooth)}
+#root button:not(:disabled):active {transform:none;scale:.96;filter:brightness(1.13);transition-duration:85ms}
+#root button:is([aria-pressed=true],[aria-expanded=true],.home-send)>svg {animation:pop var(--snappy)}
+#root .home.command-home .home-ask.command-composer textarea {resize:none;line-height:1.4;margin:0;padding:7px;min-height:calc(1.4em + 14px)}
+#root .home.command-home .home-composer-top {flex-wrap:wrap;gap:4px}
+#root .home.command-home .home-composer-top .home-tools-trigger {max-width:none;font-size:var(--caption)}
+#root .home.command-home .home-composer-top .home-agent-select {height:auto;font-size:var(--caption);min-width:86px;max-width:100%}
+#root .home-composer-bottom .home-composer-hint {visibility:hidden}
+#root .home-orb-wrap canvas {filter:none}
+@container (max-height:245px) {
+  #root .home.command-home .home-composer-top {grid-row:2;width:calc(100% - 152px);flex-wrap:nowrap}
+  #root .home.command-home .home-composer-bottom {grid-row:2;width:144px;justify-self:end}
+  #root .home.command-home .home-composer-top :is(.home-agent-select span,.home-agent-select svg:last-child,.home-tools-trigger span) {display:none}
+  #root .home.command-home .home-composer-top :is(.home-agent-select,.home-tools-trigger) {min-width:44px;width:44px;padding:0;justify-content:center}
+}
+@keyframes calm {from {opacity:.25}}
+@media(prefers-reduced-motion:reduce){
+  #root .mobile-shell:is(.drawer-open,[data-drag]) > :is(main,.mobile-header),#root dialog .jarvis-drawer,#root button:active:not(:disabled) {transform:none!important;scale:none!important}
+  #root dialog .jarvis-drawer {opacity:var(--progress);transition:opacity .12s ease!important}
+  #root :is(.settings-sheet,.voice-screen,.done-symbol,[role=alert]) {animation:calm .12s ease!important}
+}
+html[data-reduce=true] #root :is(main,.mobile-header,.jarvis-drawer,button:active) {transform:none!important;scale:none!important}
+html[data-reduce=true] #root dialog .jarvis-drawer {opacity:var(--progress);transition:opacity .12s ease!important}
+html[data-reduce=true] #root :is(.settings-sheet,.voice-screen,.done-symbol,[role=alert]) {animation:calm .12s ease!important}
+
+#root [data-voice=true] .home-command-hero {display:none}
+#root .voice-orb.pulse-in {position:relative}
+#root .voice-orb.pulse-in::after {content:"";position:absolute;inset:14%;border:2px solid #67deff;opacity:0;border-radius:50%;animation:tap-wave .55s ease-out}
+@keyframes tap-wave {from {opacity:.9;transform:scale(.75)} to {opacity:0;transform:scale(1.38)}}
+#root .home-orb-wrap:active:not(:disabled) {transform:none}
+#root .home-orb-wrap:disabled {opacity:1}
+
+#root .settings-sheet .settings-page .preferences>details {margin:0;padding:0;backdrop-filter:none;border-radius:17px}
+#root .settings-sheet .preferences summary small {margin:0;font-weight:400}
+#root .settings-sheet .preferences .switch-line input[type=checkbox] {width:46px;height:28px}
+#root .settings-sheet .preferences .control-body {min-width:0;grid-template-columns:minmax(0,1fr)}
+#root .settings-sheet .preferences .control-body button[data-variant=destructive] {color:var(--danger);padding-right:38px}
+#root .settings-sheet .preferences .control-body .switch-line {padding:0;margin:0}
+#root .jarvis-drawer .drawer-history-empty {font-size:var(--caption)}
+#root .mobile-shell .command-home .home-composer-top button:active {transform:none}
+#root .mobile-shell .command-home button:active:not(:disabled) {transform:none}
+#root .command-home .home-composer-top .home-tools-trigger {color:var(--ink)}

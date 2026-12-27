@@ -3,6 +3,7 @@ import Foundation
 import UserNotifications
 import AVFoundation
 import Speech
+import UIKit
 
 @objc(JarvisNotificationsPlugin)
 public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -10,6 +11,8 @@ public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "JarvisNotifications"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "permissionStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "responseCache", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "downloadAlerts", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "taskCompleted", returnType: CAPPluginReturnPromise),
@@ -19,6 +22,27 @@ public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private static let downloadSetting = "jarvis.downloadAlerts"
     private static let downloadID = "jarvis.downloadReady"
+
+    @objc func responseCache(_ call: CAPPluginCall) {
+        let clear = call.getBool("clear") == true
+        DispatchQueue.global(qos: .utility).async {
+            let cache = URLCache.shared
+            if clear { cache.removeAllCachedResponses() }
+            call.resolve(["bytes": cache.currentDiskUsage + cache.currentMemoryUsage])
+        }
+    }
+
+    @objc func openSettings(_ call: CAPPluginCall) {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else {
+            call.reject("iPhone Settings could not be opened.")
+            return
+        }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url) { opened in
+                if opened { call.resolve() } else { call.reject("iPhone Settings could not be opened.") }
+            }
+        }
+    }
 
     // Read-only. Opening Settings must never trigger a system permission prompt.
     @objc func permissionStatus(_ call: CAPPluginCall) {
