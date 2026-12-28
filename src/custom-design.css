@@ -1,0 +1,71 @@
+#root .mobile-shell {isolation:isolate}
+#root .scenery,#root .scenery-art {position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#root .scenery {z-index:-1;background:var(--base)}
+#root .scenery-art {background-size:cover;background-position:center}
+#root .scenery i {position:absolute;font-style:normal;color:var(--accent);opacity:.55;animation-iteration-count:infinite;animation-timing-function:linear}
+@keyframes twinkling {50%{opacity:.08;transform:scale(.52)}}
+@keyframes rainfall {from{top:-6%;transform:translateX(70px)}to{top:105%;transform:translateX(-70px)}}
+@keyframes falling {from{top:-8%;transform:rotate(0)}50%{transform:translateX(30px) rotate(170deg)}to{top:108%;transform:rotate(320deg)}}
+@keyframes flutter {0%,100%{transform:translate(-15px,28px)}50%{transform:translate(30px,-50px) rotate(28deg)}}
+html[data-reduce=true] #root .scenery i {animation:none!important}
+@media(prefers-reduced-motion:reduce){#root .scenery i{animation:none!important}}
+#root .mobile-shell .voice-screen {background:color-mix(in srgb,var(--base) 64%,transparent)}
+#root [data-hide-orb=true] .home-orb-wrap,#root .home-orb-wrap:has([data-orb]:not([data-orb=Classic])):before,#root .home-orb-wrap:has([data-orb]:not([data-orb=Classic])):after{display:none}
+#root [data-custom=true] .home-composer-bottom .home-send {background:var(--action)}
+#root .mobile-shell .rail {position:absolute;z-index:6;right:env(safe-area-inset-right);top:38%;display:grid;padding:3px;border:1px solid var(--line);background:var(--panel);border-radius:25px}
+#root .mobile-shell .rail.left {right:auto;left:env(safe-area-inset-left)}
+#root .rail button {width:44px;height:44px;background:none;color:var(--ink);border:0}
+#root .rail svg {width:19px}
+.jarvis-keyboard-open #root .rail,#root .mobile-shell:has(.home-inline-message) .rail {display:none}
+#root .settings-page:has(.designer){display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
+#root .settings-page>header,#root .design-tabs{flex:none}
+#root .duo,#root .designer>div:not(.design-stage){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#root .design-tabs{padding:4px;background:var(--tile);border-radius:16px;margin-bottom:10px}
+#root .designer{overflow:auto;overscroll-behavior:contain;padding-bottom:22px;scroll-padding-top:min(27dvh,250px)}
+#root .designer button,#root .design-tabs button,#root .designer label,#root .designer summary{
+ color:var(--ink);border:1px solid transparent;border-radius:14px;background:var(--panel);min-height:44px;display:flex;align-items:center;justify-content:center;gap:6px;padding:6px;font-size:var(--caption);overflow-wrap:anywhere}
+#root .designer button[aria-pressed=true],#root .design-tabs button[aria-pressed=true]{border-color:var(--accent);background:var(--tile)}
+#root .designer>button,#root .designer label,#root .designer summary{width:100%;margin:6px 0;padding:9px 12px;justify-content:space-between}
+#root .designer h2{margin:19px 0 10px;display:flex;justify-content:space-between;align-items:center}
+#root .designer .design-stage,#root .designer .design-full{isolation:isolate;background:var(--base);place-items:center;overflow:hidden}
+#root .designer .design-stage{display:grid;position:sticky;top:0;z-index:3;border-radius:20px;box-shadow:0 0 0 10px var(--base)}
+#root .design-stage canvas{height:min(25dvh,240px)!important;width:auto!important}
+#root .designer .design-full[open]{display:grid;position:fixed;inset:0;max-width:none;max-height:none;width:100%;height:100%;border:none;padding:0;margin:0}
+#root .designer :is(.design-stage,.design-full) button{position:absolute;right:6px;top:6px;width:44px;border-radius:50%}
+#root .designer .design-full button{top:calc(8px + env(safe-area-inset-top))}
+#root .designer>div:is(.shape-grid,.gradient-grid,.effect-grid){grid-template-columns:repeat(3,minmax(0,1fr))}
+#root .designer>div:is(.base-grid,.theme-samples){grid-template-columns:repeat(4,minmax(0,1fr))}
+#root .designer :is(.shape-grid,.gradient-grid,.theme-samples) button{flex-direction:column;padding:4px 2px 7px}
+#root .designer :is(.gradient-grid,.theme-samples) i{display:block;width:94%;height:46px;border-radius:10px;background-color:#08090b;position:relative}
+#root .designer .theme-samples b{position:absolute;width:45%;height:3px;top:42%;left:8%;background:white;box-shadow:0 7px #ffffff96;border-radius:4px}
+#root .designer .theme-samples em{position:absolute;right:8%;bottom:12%;background:currentColor;width:12px;height:12px;border-radius:50%}
+#root .designer>div.swatches{display:flex;flex-wrap:wrap;gap:0}
+#root .swatches button{background:none;border-radius:50%;width:44px}
+#root .swatches i{width:30px;height:30px;border-radius:50%}
+#root .designer .switch-line input[type=checkbox]{width:46px;height:28px;min-height:28px;flex:none;border:none;border-radius:22px}
+#root .designer .switch-line input:checked{background:var(--action)}
+#root .designer input[type=file]{width:55%;max-width:100%}
+#root .designer .blur-control{flex-wrap:wrap}
+#root .designer input[type=range]{width:100%;accent-color:var(--tone)}
+#root .designer .icon-sample{display:grid;place-items:center;background:#080e19;color:cyan;border-radius:8px;width:32px;height:32px;font-size:26px}
+#root .designer .icon-1{background:white;color:#08758a}
+@media(max-width:370px){#root .designer>div:is(.theme-samples,.base-grid){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-height:460px){#root .designer .design-stage{position:relative}#root .designer{scroll-padding:0}}
+
+#root dialog .jarvis-drawer {overflow:hidden}
+#root .jarvis-drawer .drawer-scroll {flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+#root .jarvis-drawer .jarvis-drawer-foot {position:static;flex:none}
+#root .jarvis-drawer-foot button.drawer-new-chat svg {position:static}
+#root .drawer-scroll .drawer-chat-menu {min-width:0;box-sizing:border-box}
+
+#root .designer .upload-art{position:relative}
+#root .designer .upload-art input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#root .designer .upload-art:focus-within{outline:2px solid var(--accent)}
+#root .designer .color-strip{appearance:none;width:100%;border:none;background:linear-gradient(90deg,var(--tone),#ff702d,#ffc044,#42dfab,#00d9ff,#427aff,#a16fff,#ff5587,white);border-radius:28px;min-height:30px;margin:10px 0}
+#root .designer .color-strip::-webkit-slider-thumb{appearance:none;width:26px;height:26px;border-radius:50%;border:3px solid white;background:transparent;box-shadow:0 1px 4px #0009}
+#root .designer .swatches{justify-items:center}
+#root .designer .swatches button{max-width:44px}
+#root .designer .swatches i{display:block}
+#root .designer .swatches{display:flex;justify-content:center}
+#root .designer .swatches button:last-child{display:none}
+@media(max-width:382px){#root .designer .swatches{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}}

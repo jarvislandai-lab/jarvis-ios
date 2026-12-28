@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 
 export type PermissionStatus = { microphone:string; speech:string; notifications:string }
 type ReminderPlugin = {
+  appIcon(input:{light?:boolean}):Promise<{available:boolean;light:boolean}>
   permissionStatus():Promise<PermissionStatus>
   responseCache(input:{clear:boolean}):Promise<{bytes:number}>
   openSettings():Promise<void>
@@ -12,6 +13,8 @@ type ReminderPlugin = {
   cancel(input: { id: string }): Promise<{ cancelled: boolean }>
 }
 const NativeReminders = registerPlugin<ReminderPlugin>('JarvisNotifications')
+
+export const appIcon = (light?:boolean) => NativeReminders.appIcon({light})
 
 export function permissionStatus() {
   return NativeReminders.permissionStatus()

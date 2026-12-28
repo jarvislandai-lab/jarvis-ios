@@ -1,6 +1,8 @@
-import { useEffect, useRef, type MutableRefObject } from 'react'
+import {defaultOrb} from '../services/preferences'
+import { createContext, useContext, useEffect, useRef, type MutableRefObject } from 'react'
 import type { Phase } from '../services/voice'
 
+export const OrbContext=createContext(defaultOrb)
 export type OrbSignal = { level: number; pulse: number }
 type Look = { colors: [string, string, string]; speed: number; wobble: number; drops: number }
 const look = (colors: Look['colors'], speed: number, wobble: number, drops = 0): Look => ({ colors, speed, wobble, drops })
@@ -19,12 +21,13 @@ const palette = new Map(Object.values(LOOKS).map(look=>[look,look.colors.map(rgb
 
 // Each stop has its own rim, highlight and atmospheric tint.
 const cycle = [
-  calm.colors, ['#00bcd9', '#51ffdd', '#2469ff'],
+  ['#ff6826','#ffd092','#e64118'], ['#ff4189','#ffd7e6','#912de4'], calm.colors, ['#00bcd9', '#51ffdd', '#2469ff'],
   ['#795aff', '#d297ff', '#4231e9'], ['#ed398c', '#ffab97', '#942bea'],
   ['#0bafa6', '#85ffcd', '#0288e2']
 ].map(stop => stop.map(rgb))
 
-export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signal?: MutableRefObject<OrbSignal>; size: number }) {
+export function VoiceOrb({ phase, signal, size, frozen=false }: { frozen?:boolean; phase: Phase | 'idle'; signal?: MutableRefObject<OrbSignal>; size: number }) {
+  const {shape,color,fill}=useContext(OrbContext)
   const canvas = useRef<HTMLCanvasElement>(null)
   const redraw = useRef<()=>void>(()=>{})
   useEffect(()=>redraw.current(),[phase])
@@ -40,7 +43,14 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
     const c = size / 2, R = size * 0.32
     let visible=true, listening=0, thinking=0, elapsed=0, hue=0, ambient=0
     const first = LOOKS[phaseRef.current]
-    const colors = first.colors.map(rgb)
+    const fixed=color!=='auto'
+    const tint=rgb(fixed?color:'#ff702d')
+    const colors=fixed?[tint,tint.map(v=>v*.55+114),tint.map(v=>v*.6)]:cycle[0].map(v=>[...v])
+    let seed=42
+    const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
+    const points=Array.from({length:shape==='Classic'?0:Math.min(5400,size*19)},()=>({
+      a:random()*Math.PI*2,z:random()*2-1,r:random(),noise:random()+random()+random()-1.5,w:random()
+    }))
     let { speed, wobble } = first, t = 0, level = 0, pulse = 0, last = 0, frame = 0
     const paint = (i: number, alpha: number) => `rgba(${colors[i].map(Math.round).join()},${alpha})`
 
@@ -69,10 +79,11 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
 
     let timer = 0, disposed = false
     const draw = (now: number) => {
-      const staticFrame = reduced.matches || document.documentElement.dataset.reduce === 'true'
+      const staticFrame = frozen || reduced.matches || document.documentElement.dataset.reduce === 'true'
       if (disposed || document.hidden || !visible) return
       // One clock per canvas. In accessibility mode only the palette fades.
-      if (staticFrame) timer = window.setTimeout(() => { frame = requestAnimationFrame(draw) }, 125)
+      if (frozen || (fixed && staticFrame)) frame=0
+      else if (staticFrame) timer = window.setTimeout(() => { frame = requestAnimationFrame(draw) }, 125)
       else frame = requestAnimationFrame(draw)
       const dt = last ? Math.min(Math.max(0, now-last)/1000, .25) : 0
       last = now
@@ -95,7 +106,7 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
       const mix = fraction*fraction*(3-2*fraction)
       const tint = idle ? 1 : active ? .42 : 0
       const fade = blend(6)
-      palette.get(target)?.forEach((color,i)=>color.forEach((v,j)=>{
+      if(!fixed) palette.get(target)?.forEach((color,i)=>color.forEach((v,j)=>{
         const start = cycle[index][i][j]
         const end = cycle[(index+1)%cycle.length][i][j]
         const tone = start+(end-start)*mix
@@ -114,6 +125,66 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
 
       g.clearRect(0, 0, size, size)
       g.globalCompositeOperation = 'source-over'; g.shadowBlur = 0
+      if(shape!=='Classic'){
+        const galaxy=shape==='Galaxy', sphere=shape==='Sphere'
+        const r=Math.min(c*.81,radius*1.09)
+        const shade=g.createRadialGradient(c,c,0,c,c,c)
+        shade.addColorStop(0,'rgba(5,9,20,.68)')
+        shade.addColorStop(.65,'rgba(5,9,20,.42)')
+        shade.addColorStop(1,'rgba(5,9,20,0)')
+        g.fillStyle=shade
+        g.fillRect(0,0,size,size)
+        g.globalCompositeOperation='lighter'
+        const glow=g.createRadialGradient(c,c,0,c,c,c)
+        glow.addColorStop(0,paint(0,galaxy?.45:.024))
+        glow.addColorStop(r/c,paint(0,galaxy?.015:.07+energy*.1))
+        glow.addColorStop(1,paint(0,0))
+        g.fillStyle=glow
+        g.fillRect(0,0,size,size)
+        const tone=paint(0,1),light=paint(1,1)
+        const pitch=.5+.14*Math.sin(t*.4),cp=Math.cos(pitch),sp=Math.sin(pitch)
+        for(let i=0;i<points.length;i++){
+          const p=points[i], inside=i<points.length*.3
+          if(inside&&!fill&&!galaxy)continue
+          const bright=i>points.length*.83
+          const a=p.a+t*(.15+p.r*.26)*(bright?-1:1)
+          let alpha=.72+.28*Math.sin(p.a*17+t*(2+p.r*3))
+          let x:number,y:number
+          let w=(.63+1.25*p.w**3)*Math.max(.5,size/300)
+          if(galaxy){
+            const d=p.r*(inside?.16:1.12)
+            const b=(inside?p.a:i%2*Math.PI+8*d+p.noise*.56)-.5*t
+            const u=Math.cos(b)*d,v=Math.sin(b)*d*pitch+p.z*.03
+            x=u*.86+v*.51;y=v*.86-u*.51
+            alpha*=1-.56*d
+          }else if(sphere||inside){
+            const extent=inside?.97*Math.cbrt(p.r):1
+            const h=Math.sqrt(1-p.z*p.z)
+            x=h*Math.cos(p.a+t*.34)*extent
+            y=(p.z*cp+h*Math.sin(p.a+t*.34)*sp)*extent
+            if(!fill&&x*x+y*y<.54)continue
+            alpha*=inside?.32:.78
+            w*=.9
+          }else{
+            const wave=Math.sin(3*a-t*1.8)+.66*Math.sin(5*a+t*1.32)
+            let d=1+wave*(.022+energy*.036)+p.noise*(.125+energy*.07)+.015*Math.sin(p.a+t*2)
+            if(shape==='Crown')d=.91+wave*.018+(.08+.21*(.5+.5*Math.cos(12*a-t*2))**4)*p.r+p.noise*.052
+            if(shape==='Flares'){
+              const flare=(.5+.5*Math.cos(4*a+t*2))**7
+              d=.96+wave*.038+p.noise*(.06+.21*flare)
+              alpha*=.6+1.5*flare;w*=1+.9*flare
+            }
+            alpha*=.72+(.5+.5*Math.cos(2*a-t*2.8))**5*(.5+thinking)+energy*.32
+            x=Math.cos(a)*d;y=Math.sin(a)*d*.98
+          }
+          g.fillStyle=bright?light:tone
+          g.globalAlpha=Math.min(1,alpha*(bright?1:.8))
+          g.fillRect(c+r*x-w/2,c+r*y-w/2,w,w)
+        }
+        g.globalAlpha=1
+        g.globalCompositeOperation='source-over'
+        return
+      }
       const halo = g.createRadialGradient(c, c, radius * 0.6, c, c, c)
       halo.addColorStop(0, paint(0, 0.36 + breath*.13 + energy * 0.25)); halo.addColorStop(.55,paint(2,.15+breath*.07)); halo.addColorStop(1, paint(0, 0))
       g.fillStyle = halo; g.fillRect(0, 0, size, size)
@@ -199,7 +270,7 @@ export function VoiceOrb({ phase, signal, size }: { phase: Phase | 'idle'; signa
       window.removeEventListener('focus',restart)
       reduced.removeEventListener('change',restart)
     }
-  }, [size,signal])
+  }, [size,signal,shape,color,fill,frozen])
 
-  return <canvas ref={canvas} className="voice-blob" style={{ width: size, height: size }} aria-hidden="true" />
+  return <canvas ref={canvas} className="voice-blob" data-orb={shape} style={{ width: size, height: size }} aria-hidden="true" />
 }

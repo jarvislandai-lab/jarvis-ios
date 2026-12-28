@@ -3,7 +3,7 @@ import {ImagePlus} from 'lucide-react'
 import {recentImages,type GeneratedImage} from '../services/generated-images'
 import {GeneratedImageCard} from './GeneratedImageCard'
 
-export function ImageLibrary({userId,create,regenerate,open}:{userId:string;create:()=>void;regenerate:(image:GeneratedImage)=>void;open:(id:string)=>void}){
+export function ImageLibrary({usage,userId,create,regenerate,open}:{usage:string;userId:string;create:()=>void;regenerate:(image:GeneratedImage)=>void;open:(id:string)=>void}){
   const [page,setPage]=useState(0)
   const [data,setData]=useState<Awaited<ReturnType<typeof recentImages>>>()
   const [error,setError]=useState('')
@@ -20,7 +20,7 @@ export function ImageLibrary({userId,create,regenerate,open}:{userId:string;crea
   return <section className="mobile-page image-library-page">
     <div className="image-library-heading"><span className="mobile-eyebrow">YOUR LIBRARY</span>
       <h1 tabIndex={-1} ref={heading}>Generated images</h1>
-      <p>Images saved for this account on this device.</p>
+      <p>{usage}</p>{data&&<p>{data.total} saved on this device</p>}
     </div>
     {error?<div role="alert">{error}<button onClick={()=>setRetry(v=>v+1)}>Try again</button></div>
     :!data?<p role="status">Loading images…</p>

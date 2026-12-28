@@ -8,11 +8,18 @@ const fixture = `
     import React from 'react'
     import {createRoot} from 'react-dom/client'
     import {HomeScreen} from '/src/screens/HomeScreen.tsx'
+    import {SettingsSheet} from '/src/screens/SettingsSheet.tsx'
+    import {NavigationDrawer} from '/src/screens/NavigationDrawer.tsx'
+    import {defaults} from '/src/services/preferences.ts'
+    import {OrbContext} from '/src/screens/VoiceOrb.tsx'
+    import {designStyle} from '/src/screens/Design.tsx'
+    import {ImageMeter} from '/src/screens/ImageMeter.tsx'
     import {trackViewport} from '/src/services/viewport.ts'
     import '/src/ios-app.css'
     import '/src/workspace.css'
     import '/src/design.css'
     import '/src/motion.css'
+    import '/src/custom-design.css'
     trackViewport(true)
     const root = createRoot(document.querySelector('#root'))
     const h = React.createElement
@@ -21,6 +28,16 @@ const fixture = `
         messages:Array.from({length:count},(_,i)=>({id:String(i),text:'Message '+i+' with details',role:i%2?'assistant':'user'})),
         onGenerateImage:(...args)=>window.generation=args,
         modelChoices:[{label:'Auto',description:'Automatic selection',selected:true,id:'auto'}]}))))
+    function Studio(){
+      const [prefs,set]=React.useState(defaults)
+      return h('div',{className:'mobile-shell',style:designStyle(prefs)},
+        h(OrbContext.Provider,{value:prefs},h(SettingsSheet,{title:'Settings',prefs,change:patch=>set(old=>({...old,...patch}))})))
+    }
+    window.studio=()=>root.render(h(Studio))
+    window.drawer=()=>root.render(h('div',{className:'mobile-shell drawer-open'},h(NavigationDrawer,{
+      locale:'en',accountId:'fixture',activeConversationId:'0',displayName:'Alex',
+      conversations:Array.from({length:12},(_,i)=>({id:String(i),title:'Recent chat '+i,updatedAt:100-i,messages:[]}))})))
+    window.meter=activity=>root.render(h(ImageMeter,{activity}))
     renderChat(0,'midnight')
   `
 const server = await createServer({cacheDir:'node_modules/.vite-mobile',optimizeDeps:{entries:['src/main.tsx','src/screens/RichText.tsx'],include:['react-markdown','remark-math','remark-gfm','rehype-katex','rehype-highlight','react-dom/client','@capacitor/app','@capacitor/core','@capacitor/camera','@capacitor/browser','@capacitor/filesystem','@capacitor/haptics','@capacitor/share','@supabase/supabase-js','lucide-react','fflate','mammoth','xlsx','jspdf','pdfjs-dist/legacy/build/pdf.mjs']}, plugins:[{name:'chat-fixture',enforce:'pre',load(id){ if(id.endsWith('/src/main.tsx')) return fixture }}], server: { host: '127.0.0.1', port: 0 } })
@@ -83,6 +100,41 @@ try {
   await page.locator('.studio input').first().fill('42')
   await page.locator('.studio-submit').click()
   assert.deepEqual(await page.evaluate(()=>window.generation),['draft','local','balanced',{seed:42,negativePrompt:''}])
+  await page.evaluate(()=>meter('Generating locally · 50%'))
+  await page.getByRole('progressbar').waitFor()
+  assert.equal(await page.locator('progress').getAttribute('value'),'50')
+  await page.evaluate(()=>meter('Generating an image with Gemini'))
+  await page.getByText('Generating an image with Gemini').waitFor()
+  assert.equal(await page.locator('progress').getAttribute('value'),null)
+  await page.evaluate(()=>drawer())
+  await page.getByRole('button',{name:'Actions for Recent chat 1',exact:true}).click()
+  const foot=page.locator('.jarvis-drawer-foot')
+  const box=await foot.boundingBox()
+  for(const text of ['Delete','Recent chat 11']){
+    const row=page.getByText(text,{exact:true})
+    await row.scrollIntoViewIfNeeded()
+    const rect=await row.boundingBox()
+    assert.ok(rect.y+rect.height<=box.y+1)
+    assert.deepEqual(await foot.boundingBox(),box)
+  }
+  await page.setViewportSize({width:390,height:844})
+  await page.evaluate(()=>window.studio())
+  const click=name=>page.getByRole('button',{name,exact:true}).click()
+  await click('Orb & Design')
+  await click('Galaxy')
+  await shot('studio')
+  await page.locator('.theme-samples').getByText('Copper').click()
+  await click('Flow')
+  await click('Snow')
+  await shot('effects')
+  await click('Preview design')
+  await page.locator('.design-full[open] canvas[data-orb=Galaxy]').waitFor()
+  await click('Close preview')
+  await page.setViewportSize({width:320,height:568})
+  await page.getByRole('switch',{name:'Floating sidebar'}).click()
+  await shot('widgets')
+  await page.getByRole('switch',{name:'Place sidebar on the left'}).waitFor()
+  assert.ok(await page.locator('.designer').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
   assert.deepEqual(errors,[])
 } finally {
   await browser?.close()

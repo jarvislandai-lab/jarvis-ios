@@ -5,6 +5,15 @@ import { authClient, authRedirectUrl } from './auth'
 import { createOAuthCallbackProcessor, type OAuthCallbackResult } from './oauth-callback'
 import { consumeOAuthAttemptCancellation, finishOAuthAttempt } from './oauth-attempt'
 
+type WidgetRoute='chat'|'images'|'scheduled'
+let pendingRoute:WidgetRoute|undefined
+let routeListener:((route:WidgetRoute)=>void)|undefined
+export function listenWidget(listener:(route:WidgetRoute)=>void){
+  routeListener=listener
+  if(pendingRoute){listener(pendingRoute);pendingRoute=undefined}
+  return ()=>{routeListener=undefined}
+}
+
 type Listener = (result: OAuthCallbackResult) => void
 const listeners = new Set<Listener>()
 let startup: Promise<void> | null = null
@@ -39,6 +48,12 @@ export function startAuthLifecycle() {
       },
     })
     const acceptCallback = (url: string) => {
+      const route=url.match(/^com\.jarvisdots\.mobile:\/\/widget\/(chat|images|scheduled)$/)?.[1] as WidgetRoute|undefined
+      if(route){
+        if(routeListener)routeListener(route)
+        else pendingRoute=route
+        return null
+      }
       if (url !== authRedirectUrl && !url.startsWith(`${authRedirectUrl}?`) && !url.startsWith(`${authRedirectUrl}#`)) return null
       // Stop the browser-cancel timer immediately; Safari can emit its close event
       // before the asynchronous PKCE exchange finishes.

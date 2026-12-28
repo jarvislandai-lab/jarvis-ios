@@ -1,7 +1,15 @@
 import type { LocalImageMode } from './local-image-prompt'
 import type { Conversation } from './types'
 
+export const shapes=['Pulse','Sphere','Flares','Crown','Galaxy','Classic']
+export const themes:Record<string,string>={Laguna:'#00bbdb',Titanium:'#dadfe8',Atlantis:'#12bdb6',Ruby:'#ff3549',Canyon:'#f6ab75',Sakura:'#ff8abb',Mint:'#65dab2',Nebula:'#b274ff',Copper:'#ff702d',Indigo:'#638fff','Deep Sea':'#40d3da','Sky Lanterns':'#ff992f'}
+export const gradients=['Volume','Bottom','Offset','Stripe','Haze','Flow','Depth','Shimmer','Spread']
+export const effects=['Stars','Rain','Snow','Leaves','Sakura','Butterflies']
+export const bases=['Dark','Color','Graphite','AMOLED']
+export const defaultOrb={shape:'Pulse',color:'auto',fill:true,hideOrb:false}
+export const designDefaults={...defaultOrb,palette:'',base:'',gradient:'Volume',glow:false,effect:'',blur:0,photo:'',quietVoice:false,rail:false,leftRail:false}
 export const defaults = {
+  ...designDefaults,
   language: 'auto', style: 'natural', detail: 'adaptive', instructions: '',
   personality: 'balanced', format: 'adaptive',
   pitch: 1, interruptible: true, confirmWorkflows: true,
@@ -19,6 +27,14 @@ export function cleanPreferences(raw: unknown): Preferences {
   for (const key of Object.keys(out) as (keyof Preferences)[]) {
     if (typeof data[key] === typeof out[key]) Object.assign(out,{[key]:data[key]})
   }
+  if(!shapes.includes(out.shape))out.shape='Pulse'
+  if(!Object.keys(themes).includes(out.palette))out.palette=''
+  if(!gradients.includes(out.gradient))out.gradient='Volume'
+  if(!effects.includes(out.effect))out.effect=''
+  if(!bases.includes(out.base))out.base=''
+  if(!/^#[0-9a-f]{6}$/i.test(out.color))out.color='auto'
+  if(!Number.isFinite(out.blur)||out.blur>100||out.blur<0)out.blur=0
+  if(out.photo.length>380000||!/^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(out.photo))out.photo=''
   if (!['en','hy','ru','auto'].includes(out.language)) out.language='auto'
   if (!['natural','formal','friendly','technical','casual'].includes(out.style)) out.style='natural'
   if (!['adaptive','concise','detailed'].includes(out.detail)) out.detail='adaptive'

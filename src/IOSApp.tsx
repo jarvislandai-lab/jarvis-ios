@@ -1,3 +1,7 @@
+import {ImageMeter,isImageStage} from './screens/ImageMeter'
+import {OrbContext} from './screens/VoiceOrb'
+import {Backdrop, Rail, designStyle} from './screens/Design'
+import {listenWidget} from './services/auth-lifecycle'
 import {SettingsSheet} from './screens/SettingsSheet'
 import {persistPreferences,resetPreferences} from './services/settings-store'
 import {HistoryQueue,restorable} from './services/history-queue'
@@ -34,7 +38,7 @@ import { AuthExperience } from './screens/AuthExperience'
 import { GeneratedImageCard } from './screens/GeneratedImageCard'
 import { DotArtwork } from './screens/DotArtwork'
 import { detectResumeLanguage, initialResumeDraft, isResumeRequest, parseResumeLanguage, resumeFieldAt, resumeQuestion, resumePrompt, resumeSystemPrompt, type ResumeDraft, type ResumeLanguage, RESUME_STORAGE_KEY } from './services/resume'
-import { loadDocuments, loadMemories, loadNotes, loadTasks, loadWorkflows, newId, parseReminder, parseTaskRequest, relevantMemories, saveDocuments, saveMemories, saveNotes, saveTasks, saveWorkflows, searchKnowledge, type AssistantNote, type AssistantTask, type KnowledgeDocument, type MemoryItem, type Workflow } from './services/assistant-data'
+import { loadDocuments, loadMemories, loadNotes, loadTasks, loadWorkflows, newId, reminderCommand, parseReminder, parseTaskRequest, relevantMemories, saveDocuments, saveMemories, saveNotes, saveTasks, saveWorkflows, searchKnowledge, type AssistantNote, type AssistantTask, type KnowledgeDocument, type MemoryItem, type Workflow } from './services/assistant-data'
 import { cancelReminder,scheduleReminder } from './services/reminders'
 import { importKnowledgeFile, recognizeImageText } from './services/knowledge-import'
 import { imageProviderSupportsVision, MAX_HOME_ATTACHMENTS, MAX_HOME_IMAGE_BYTES } from './services/home-attachments'
@@ -55,6 +59,7 @@ import './workspace.css'
 import './design.css'
 import './resume.css'
 import './motion.css'
+import './custom-design.css'
 
 const ResumeExportCard = lazy(() => import('./screens/ResumeExportCard').then(module => ({default:module.ResumeExportCard})))
 const VideoStudioScreen = lazy(() => import('./screens/VideoStudioScreen').then(module => ({default:module.VideoStudioScreen})))
@@ -111,8 +116,8 @@ export function IOSApp() {
   const historyQueue=useRef(new HistoryQueue())
   const [syncNotice, setSyncNotice] = useState('')
   const locale=localeFor(prefs.language,navigator.language)
-  const theme=settings.theme==='system'?(systemDark?'midnight':'light'):settings.theme
-  const setTheme=(theme:MobileTheme)=>setSettings(old=>({...old,theme}))
+  const theme=prefs.base?'midnight':settings.theme==='system'?(systemDark?'midnight':'light'):settings.theme
+  const setTheme=(theme:MobileTheme)=>{changePrefs({base:'',palette:'',glow:false});setSettings(old=>({...old,theme}))}
   useEffect(()=>{
     const query=matchMedia('(prefers-color-scheme: dark)')
     const update=()=>setSystemDark(query.matches)
@@ -280,8 +285,9 @@ export function IOSApp() {
   const [pendingVideoPlan, setPendingVideoPlan] = useState<PendingVideoPlan | null>(null)
   const [generatedImages, setGeneratedImages] = useState<GeneratedImage[]>([])
   const [imageQuota, setImageQuota] = useState<ImageQuota | null>(null)
+  const [quotaNotice, setImageQuotaMessage] = useState('Checking image credits…')
+  const imageQuotaMessage=imageQuota?imageQuota.used+' of '+imageQuota.limit+' images created · '+imageQuota.remaining+' remaining':quotaNotice
   const [failedImage, setFailedImage] = useState<{ conversationId: string; prompt: string; mode: LocalImageMode; options: ImageOptions; engine: 'local' | 'gemini' }>()
-  const [imageQuotaMessage, setImageQuotaMessage] = useState('Checking image credits…')
   const [imageUserId, setImageUserId] = useState<string | null>(null)
   const attachmentContext = useRef(new Map<string, ConversationAttachmentSet>())
   const taskModes = useRef(new Map<string, ConversationTaskMode>())
@@ -764,6 +770,83 @@ export function IOSApp() {
     const currentVideoSet = requestedImageProvider ? [] : attachmentContext.current.get(base.id)?.videos || (base.id === conversation.id ? chatVideos : [])
     const prompt = currentVideoSet.length ? `${textPrompt || 'Please review the selected video clips.'}\n\nSelected video attachments: ${currentVideoSet.map(video => `${video.name} (${video.mimeType}, ${video.duration ? `${Math.round(video.duration)} seconds` : 'duration unavailable'})`).join('; ')}. Video analysis is unavailable unless JARVIS explicitly renders a supported native iOS edit.` : textPrompt
     if (!accountUser || !prompt || busy || activity || authIdentity.current!==accountUser.id) return
+      if(!requestedImageProvider&&!live&&!regenerate){
+      const question='What date and time should I remind you? Try “in 10 minutes” or send a complete reminder with a future time.'
+      const prior=base.messages.at(-2),last=base.messages.at(-1)
+      const previous=last?.role==='assistant'&&last.text===question&&prior?.role==='user'?prior.text.replace(/^remove me /i,'Remind me '):''
+      const typo=/^remove me (?:to |in \d|at \d|today |tomorrow )/i.test(textPrompt)
+      const request=typo?textPrompt.replace(/^remove me /i,'Remind me '):textPrompt
+      if(typo&&!confirm('Did you mean “'+request+'”?'))return
+      const parsedReminder=parseReminder(request,new Date(),previous)
+      const reminderIntent=reminderCommand(request)
+      const taskRequest=!reminderIntent&&!parsedReminder?parseTaskRequest(textPrompt):undefined
+      if(taskRequest){
+        const reply=(message:string)=>{
+          persistConversation({...base,title:base.messages.length?base.title:textPrompt.slice(0,48),
+            messages:[...base.messages,makeMessage('user',textPrompt),makeMessage('assistant',message)],updatedAt:Date.now()})
+          setDraft('')
+        }
+        if(base.temporary){reply('Task access requires a regular chat. Your tasks were not changed.');return}
+        if(taskRequest.kind==='list'){
+          const open=tasks.filter(task=>!task.completed && (!taskRequest.reminders||task.dueAt))
+          reply(open.length?open.map(task=>'- '+task.title+(task.dueAt?' · '+new Date(task.dueAt).toLocaleString(locale):'')).join('\n'):'There are no open items in this list.')
+          return
+        }
+        if(regenerate||!confirm('Save this task on this device?\n'+taskRequest.title)){reply('No task was saved.');return}
+        const task:AssistantTask={id:newId(),title:taskRequest.title,category:'Personal',detail:'',priority:'normal',dueAt:'',completed:false,createdAt:Date.now(),notificationStatus:'none',subtasks:[]}
+        const next=[task,...tasks]
+        if(!accountUser||!saveTasks(next,accountUser.id)){reply('Could not save this task. Check device storage.');return}
+        setTasks(next)
+        reply('Task saved on this device. No notification was scheduled.')
+        return
+      }
+      if (reminderIntent && !parsedReminder) {
+        const userMessage = makeMessage('user', textPrompt, base.dot === 'chat' ? undefined : base.dot)
+        const withUser = { ...base, title: base.messages.length ? base.title : prompt.slice(0, 48), messages: [...base.messages, userMessage], updatedAt: Date.now() }
+        const repeating = /\bevery\s+(?:(?:\d+\s+)?(?:days?|weeks?|months?|hours?|minutes?)|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(prompt)
+        const clarification = repeating ? 'Repeating reminders are not available yet. I can schedule a one-time reminder; what date and time should I use?' : question
+        persistConversation({ ...withUser, messages: [...withUser.messages, makeMessage('assistant', clarification)], updatedAt: Date.now() })
+        setDraft('')
+        return
+      }
+      if(parsedReminder && base.temporary){
+        setError('Reminders save a task on this device. Start a regular chat to schedule one.')
+        return
+      }
+      if (parsedReminder) {
+        const userMessage = makeMessage('user', textPrompt, base.dot === 'chat' ? undefined : base.dot)
+        const withUser = { ...base, title: base.messages.length ? base.title : prompt.slice(0, 48), messages: [...base.messages, userMessage], updatedAt: Date.now() }
+        persistConversation(withUser); setDraft(''); setBusy(true); setActivity('Scheduling an iOS reminder')
+        const id = newId()
+        try {
+          const task: AssistantTask = { id, title: parsedReminder.title, detail: '', category: 'Personal', priority: 'normal', dueAt: parsedReminder.dueAt, completed: false, createdAt: Date.now(), notificationStatus: Capacitor.isNativePlatform() ? 'pending' : 'none', subtasks: [] }
+          if(!accountUser||!saveTasks([task,...tasks],accountUser.id))throw new Error('Could not save this task on your device.')
+          setTasks(old => [task, ...old])
+          if(!prefs.reminders){
+            setTasks(old=>old.map(item=>item.id===id?{...item,notificationStatus:'none'}:item))
+            persistConversation({...withUser,messages:[...withUser.messages,makeMessage('assistant','Task saved locally. Reminders are off in Settings.')],updatedAt:Date.now()})
+            return
+          }
+          const result = await scheduleReminder(id, parsedReminder.title, parsedReminder.dueAt)
+          if(stale())return
+          if (result === 'no-time') throw new Error('That reminder time has passed. Choose a future time.')
+          setTasks(old => old.map(item => item.id === id ? { ...item, notificationStatus: result === 'scheduled' ? 'scheduled' : 'none' } : item))
+          const locale = settings.language !== 'auto' ? settings.language : /[\u0530-\u058F]/u.test(prompt) ? 'hy-AM' : /\p{Script=Cyrillic}/u.test(prompt) ? 'ru-RU' : 'en-US'
+          const when = new Date(parsedReminder.dueAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'medium' })
+          const answer = result === 'scheduled' ? locale === 'hy-AM' ? `Հիշեցումը նախատեսված է ${when}՝ ${parsedReminder.title}։` : locale === 'ru-RU' ? `Напоминание запланировано на ${when}: ${parsedReminder.title}.` : `Reminder scheduled for ${when}: ${parsedReminder.title}.` : locale === 'hy-AM' ? `Առաջադրանքը պահպանվեց այս սարքում, բայց iOS ծանուցում չհաստատվեց։` : locale === 'ru-RU' ? `Задача сохранена на этом устройстве, но уведомление iOS не подтверждено.` : 'The task was saved on this device, but an iOS notification was not confirmed.'
+          persistConversation({ ...withUser, messages: [...withUser.messages, makeMessage('assistant', answer)], updatedAt: Date.now() })
+          if (result !== 'scheduled') setError('This platform did not schedule an iOS notification. The task is saved locally only.')
+          if(settings.speakReplies)void speak(answer).catch(()=>setError('Could not play the voice reply.'))
+        } catch (cause) {
+          if(stale())return
+          const message = cause instanceof Error ? cause.message : 'The native notification scheduler could not confirm this reminder.'
+          setTasks(old => old.map(item => item.id === id ? { ...item, notificationStatus: 'failed' } : item))
+          persistConversation({ ...withUser, messages: [...withUser.messages, makeMessage('assistant', `I could not confirm the reminder: ${message}`)], updatedAt: Date.now() })
+          setError(`Reminder was not scheduled: ${message}`)
+        } finally { if(!stale()){setBusy(false); setActivity('')} }
+        return
+      }
+    }
     const savedAttachments = attachmentContext.current.get(base.id)
     const routedIntent = routeConversationIntent(textPrompt, {
       imageAction: requestedImageProvider ? options.edit ? 'edit' : 'generate' : undefined,
@@ -947,74 +1030,6 @@ export function IOSApp() {
       const response = 'That edit is not registered in the current iPhone video engine. This iOS build supports metadata inspection, trim, speed, and registered Core Image filters. No export was started.'
       persistConversation({ ...base, messages: [...base.messages, makeMessage('user', textPrompt), makeMessage('assistant', response)], updatedAt: Date.now() }); setDraft(''); return
     }
-    const taskRequest=!imageWorkflowIntent&&!live?parseTaskRequest(textPrompt):undefined
-    if(taskRequest){
-      const reply=(message:string)=>{
-        persistConversation({...base,title:base.messages.length?base.title:textPrompt.slice(0,48),
-          messages:[...base.messages,makeMessage('user',textPrompt),makeMessage('assistant',message)],updatedAt:Date.now()})
-        setDraft('')
-      }
-      if(base.temporary){reply('Task access requires a regular chat. Your tasks were not changed.');return}
-      if(taskRequest.kind==='list'){
-        const open=tasks.filter(task=>!task.completed && (!taskRequest.reminders||task.dueAt))
-        reply(open.length?open.map(task=>'- '+task.title+(task.dueAt?' · '+new Date(task.dueAt).toLocaleString(locale):'')).join('\n'):'There are no open items in this list.')
-        return
-      }
-      if(regenerate||!confirm('Save this task on this device?\n'+taskRequest.title)){reply('No task was saved.');return}
-      const task:AssistantTask={id:newId(),title:taskRequest.title,category:'Personal',detail:'',priority:'normal',dueAt:'',completed:false,createdAt:Date.now(),notificationStatus:'none',subtasks:[]}
-      const next=[task,...tasks]
-      if(!accountUser||!saveTasks(next,accountUser.id)){reply('Could not save this task. Check device storage.');return}
-      setTasks(next)
-      reply('Task saved on this device. No notification was scheduled.')
-      return
-    }
-    const parsedReminder = !imageWorkflowIntent && !regenerate && !live ? parseReminder(prompt) : undefined
-    const reminderIntent = !regenerate && !live && routedIntent.kind === 'PERSONAL_ASSISTANT' && /remind|schedule/i.test(textPrompt)
-    if (reminderIntent && !parsedReminder) {
-      const userMessage = makeMessage('user', prompt, base.dot === 'chat' ? undefined : base.dot)
-      const withUser = { ...base, title: base.messages.length ? base.title : prompt.slice(0, 48), messages: [...base.messages, userMessage], updatedAt: Date.now() }
-      const repeating = /\bevery\s+(?:(?:\d+\s+)?(?:days?|weeks?|months?|hours?|minutes?)|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(prompt)
-      const clarification = repeating ? 'Repeating reminders are not available yet. I can schedule a one-time reminder; what date and time should I use?' : 'What date and time should I remind you, and what should I remind you to do?'
-      persistConversation({ ...withUser, messages: [...withUser.messages, makeMessage('assistant', clarification)], updatedAt: Date.now() })
-      setDraft('')
-      return
-    }
-    if(parsedReminder && base.temporary){
-      setError('Reminders save a task on this device. Start a regular chat to schedule one.')
-      return
-    }
-    if (parsedReminder) {
-      const userMessage = makeMessage('user', prompt, base.dot === 'chat' ? undefined : base.dot)
-      const withUser = { ...base, title: base.messages.length ? base.title : prompt.slice(0, 48), messages: [...base.messages, userMessage], updatedAt: Date.now() }
-      persistConversation(withUser); setDraft(''); setBusy(true); setActivity('Scheduling an iOS reminder')
-      const id = newId()
-      try {
-        const task: AssistantTask = { id, title: parsedReminder.title, detail: '', category: 'Personal', priority: 'normal', dueAt: parsedReminder.dueAt, completed: false, createdAt: Date.now(), notificationStatus: Capacitor.isNativePlatform() ? 'pending' : 'none', subtasks: [] }
-        if(!accountUser||!saveTasks([task,...tasks],accountUser.id))throw new Error('Could not save this task on your device.')
-        setTasks(old => [task, ...old])
-        if(!prefs.reminders){
-          setTasks(old=>old.map(item=>item.id===id?{...item,notificationStatus:'none'}:item))
-          persistConversation({...withUser,messages:[...withUser.messages,makeMessage('assistant','Task saved locally. Reminders are off in Settings.')],updatedAt:Date.now()})
-          return
-        }
-        const result = await scheduleReminder(id, parsedReminder.title, parsedReminder.dueAt)
-        if(stale())return
-        if (result === 'no-time') throw new Error('That reminder time has passed. Choose a future time.')
-        setTasks(old => old.map(item => item.id === id ? { ...item, notificationStatus: result === 'scheduled' ? 'scheduled' : 'none' } : item))
-        const locale = settings.language !== 'auto' ? settings.language : /[\u0530-\u058F]/u.test(prompt) ? 'hy-AM' : /\p{Script=Cyrillic}/u.test(prompt) ? 'ru-RU' : 'en-US'
-        const when = new Date(parsedReminder.dueAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
-        const answer = result === 'scheduled' ? locale === 'hy-AM' ? `Հիշեցումը նախատեսված է ${when}՝ ${parsedReminder.title}։` : locale === 'ru-RU' ? `Напоминание запланировано на ${when}: ${parsedReminder.title}.` : `Reminder scheduled for ${when}: ${parsedReminder.title}.` : locale === 'hy-AM' ? `Առաջադրանքը պահպանվեց այս սարքում, բայց iOS ծանուցում չհաստատվեց։` : locale === 'ru-RU' ? `Задача сохранена на этом устройстве, но уведомление iOS не подтверждено.` : 'The task was saved on this device, but an iOS notification was not confirmed.'
-        persistConversation({ ...withUser, messages: [...withUser.messages, makeMessage('assistant', answer)], updatedAt: Date.now() })
-        if (result !== 'scheduled') setError('This platform did not schedule an iOS notification. The task is saved locally only.')
-        if (!live && settings.speakReplies) await speak(answer)
-      } catch (cause) {
-        const message = cause instanceof Error ? cause.message : 'The native notification scheduler could not confirm this reminder.'
-        setTasks(old => old.map(item => item.id === id ? { ...item, notificationStatus: 'failed' } : item))
-        persistConversation({ ...withUser, messages: [...withUser.messages, makeMessage('assistant', `I could not confirm the reminder: ${message}`)], updatedAt: Date.now() })
-        setError(`Reminder was not scheduled: ${message}`)
-      } finally { setBusy(false); setActivity('') }
-      return
-    }
     const remembered = (!requestedImageProvider || options.edit) && attachmentContext.current.get(base.id) || { conversationId: base.id, images: [], documents: [], videos: [], savedAt: Date.now() }
     const rememberedImageIds = new Set(remembered.images.map(image => image.dataBase64))
     const requestImages = attachments.length ? [...remembered.images, ...attachments.filter(image => !rememberedImageIds.has(image.dataBase64))] : remembered.images
@@ -1111,14 +1126,14 @@ export function IOSApp() {
           const result = await generateImageForConversation({ prompt: generationPrompt, references, conversationId: base.id, userId, messageId: placeholder.id, model: useGemini ? GEMINI_IMAGE_MODEL_ID : 'dreamshaper-xl-lightning-6bit', signal: controller.signal }, {
             reserve: async () => {
               const reserved = await reserveImageGeneration()
-              setImageQuota(reserved.quota); setImageQuotaMessage(`Image generations remaining: ${reserved.quota.remaining}`)
+              if(authIdentity.current===userId&&abortRef.current===controller)setImageQuota(reserved.quota)
               return { allowed: reserved.allowed, reservationId: reserved.reservationId, quota: reserved.quota }
             },
-            generate: input => useGemini ? generateGeminiImage(input) : generateLocalImage({ conversationId: input.conversationId, prompt: input.prompt, mode: requestedImageMode, temporary: !!base.temporary, seed: options.seed, negativePrompt: options.negativePrompt, signal: input.signal, onProgress: percent => setActivity(`Generating locally · ${percent}%`) }),
-            complete: async id => { const quota = await completeImageGeneration(id); setImageQuota(quota); setImageQuotaMessage(`Image generations remaining: ${quota.remaining}`); return quota },
-            release: async id => { await releaseImageGeneration(id); const quota = await getImageQuota(); setImageQuota(quota); setImageQuotaMessage(`Image generations remaining: ${quota.remaining}`) },
+            generate: input => useGemini ? generateGeminiImage(input) : generateLocalImage({ conversationId: input.conversationId, prompt: input.prompt, mode: requestedImageMode, temporary: !!base.temporary, seed: options.seed, negativePrompt: options.negativePrompt, signal: input.signal, onProgress: percent => !stale() && setActivity(`Generating locally · ${percent}%`) }),
+            complete: async id => { const quota = await completeImageGeneration(id); if(authIdentity.current===userId&&abortRef.current===controller)setImageQuota(quota); return quota },
+            release: async id => { await releaseImageGeneration(id); const quota = await getImageQuota(); if(authIdentity.current===userId&&abortRef.current===controller)setImageQuota(quota) },
             save: saveImage,
-            onStatus: stage => setActivity(stage === 'checking_quota' ? 'Checking secure image credits' : stage === 'generating' ? useGemini ? 'Generating an image with Gemini' : 'Preparing Core ML inference' : stage === 'recording_credit' ? 'Recording the image credit securely' : 'Saving the image in this conversation'),
+            onStatus: stage => !stale() && setActivity(stage === 'checking_quota' ? 'Checking secure image credits' : stage === 'generating' ? useGemini ? 'Generating an image with Gemini' : 'Preparing Core ML inference' : stage === 'recording_credit' ? 'Recording the image credit securely' : 'Saving the image in this conversation'),
           })
           if (abortRef.current !== controller) return
           setFailedImage(undefined)
@@ -1141,7 +1156,7 @@ export function IOSApp() {
             persistConversation({ ...pending, messages: [...base.messages, userMessage, reply], updatedAt: Date.now() })
             setError(cause instanceof ImageQuotaExceededError ? reply.text : controller.signal.aborted ? '' : message)
           }
-          try { const quota = await getImageQuota(); setImageQuota(quota); setImageQuotaMessage(`Image generations remaining: ${quota.remaining}`) } catch { /* keep the last verified quota visible */ }
+          try { const quota = await getImageQuota(); if(authIdentity.current===userId&&abortRef.current===controller)setImageQuota(quota) } catch { /* keep the last verified quota visible */ }
         }
       } finally { if (abortRef.current === controller) { setBusy(false); setActivity(''); abortRef.current = null } }
       return
@@ -1793,6 +1808,16 @@ export function IOSApp() {
     catch (cause) { setShowAuth(false);setAccountMenuOpen(false);setError(`Sign out failed: ${cause instanceof Error ? cause.message : String(cause)}`) }
   }
 
+  const [searchDrawer,setSearchDrawer]=useState(false)
+  useEffect(()=>{if(!drawerOpen)setSearchDrawer(false)},[drawerOpen])
+  useEffect(()=>{
+    if(!accountDataReady||!accountUser||onboard||busy||voiceLive||recovery)return
+    return listenWidget(route=>{
+      setShowAuth(false);setDrawerOpen(false);setAccountMenuOpen(false)
+      if(route==='chat')setTab('home')
+      else selectDrawerRoute(route)
+    })
+  },[accountDataReady,accountUser,onboard,busy,voiceLive,recovery])
   if (authState === 'checking') return <div className="auth-gate-loading" role="status"><span className="auth-gate-mark"><span/></span><strong>Restoring your secure JARVIS session</strong><small>Checking your account…</small></div>
   if(recovery)return <AuthExperience reset close={()=>setRecovery(false)}/>
   if (authState === 'signed-out') return <AuthExperience required initialError={syncNotice} close={() => {}} />
@@ -1806,16 +1831,18 @@ export function IOSApp() {
     <button onClick={()=>{setOnboard(false);changePrefs({onboarded:true})}}>Skip introduction</button>
   </div></main>
 
-  return <div className={`mobile-shell ${tab === 'home' ? 'is-home' : ''} ${drawerOpen ? 'drawer-open' : ''}`} data-theme={theme} ref={shell} data-voice={voiceLive} onClickCapture={event=>{
+  return <OrbContext.Provider value={prefs}><div style={designStyle(prefs)} data-hide-orb={prefs.hideOrb} data-custom={!!prefs.palette} className={`mobile-shell ${tab === 'home' ? 'is-home' : ''} ${drawerOpen ? 'drawer-open' : ''}`} data-theme={theme} ref={shell} data-voice={voiceLive} onClickCapture={event=>{
     if((event.target as HTMLElement).closest('button:not(:disabled),input[type=checkbox],summary'))tap()
   }}>
+    {(tab==='home'||voiceLive)&&<Backdrop prefs={prefs} voice={voiceLive}/>}
+    {tab==='home'&&prefs.rail&&!drawerOpen&&!showAuth&&!voiceLive&&!busy&&<Rail left={prefs.leftRail} menu={()=>setDrawerOpen(true)} create={()=>startNewChat()} search={()=>{setSearchDrawer(true);setDrawerOpen(true)}}/>}
     {showAuth && <Suspense fallback={<p role="status">Opening account...</p>}><Dashboard removeAccount={removeAccount} key={accountUser.id} user={accountUser} prefs={prefs} locale={locale} change={changePrefs} close={()=>setShowAuth(false)} updated={user=>{if(authIdentity.current===user.id)setAccountUser(user)}} quota={imageQuotaMessage} items={conversations} tasks={tasks} installed={localImageModel?.installed} provider={activeProviderName} ready={activeProviderReady} logout={()=>void signOutAccount()} open={item=>{setShowAuth(false);selectDrawerConversation(item)}} go={route=>{
       setShowAuth(false)
       if(route==='tasks'){setAssistantStartPage('tasks');setTab('assistant')}
       else if(route==='images')selectDrawerRoute('images')
       else setTab(route)
     }}/></Suspense>}
-    {(drawerOpen||preview||closing) && <NavigationDrawer active={drawerOpen} accountId={accountUser.id} locale={locale} conversations={conversations} activeConversationId={conversation.id} displayName={profileName(accountUser.user_metadata,accountUser.email)} syncNotice={syncNotice} onClose={() => setDrawerOpen(false)} onNewChat={() => startNewChat()} onSelectConversation={selectDrawerConversation} onRoute={selectDrawerRoute} onSettings={() => { setTab('settings'); setDrawerOpen(false) }} onPin={toggleConversationPin} onRename={renameConversation} onDelete={item => { void deleteConversation(item) }} />}
+    {(drawerOpen||preview||closing) && <NavigationDrawer key={String(searchDrawer)} initialSearch={searchDrawer} active={drawerOpen} accountId={accountUser.id} locale={locale} conversations={conversations} activeConversationId={conversation.id} displayName={profileName(accountUser.user_metadata,accountUser.email)} syncNotice={syncNotice} onClose={() => setDrawerOpen(false)} onNewChat={() => startNewChat()} onSelectConversation={selectDrawerConversation} onRoute={selectDrawerRoute} onSettings={() => { setTab('settings'); setDrawerOpen(false) }} onPin={toggleConversationPin} onRename={renameConversation} onDelete={item => { void deleteConversation(item) }} />}
     {accountMenuOpen && <AccountMenu name={profileName(accountUser.user_metadata,accountUser.email)} email={accountUser.email || ''} usage={imageQuotaMessage} locale={locale} onClose={() => setAccountMenuOpen(false)} onManage={() => { setAccountMenuOpen(false); setShowAuth(true) }} onSettings={() => { setAccountMenuOpen(false); setTab('settings') }} onSignOut={() => { void signOutAccount() }} />}
     <input ref={cameraInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={event => { void addHomeImages(event.target.files); event.currentTarget.value = '' }} />
     <input ref={photoInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={event => { void addHomeImages(event.target.files); event.currentTarget.value = '' }} />
@@ -1826,7 +1853,7 @@ export function IOSApp() {
     {tab !== 'home' && <header className="mobile-header"><button className="mobile-header-menu" onClick={() => setDrawerOpen(true)} aria-label="Open navigation drawer"><Menu size={20}/></button><button className="return-chat" aria-label="Return to current chat" onClick={()=>setTab('home')}><MessageCircle size={18}/> JARVIS</button><button className="mobile-header-avatar" onClick={() => setAccountMenuOpen(true)} aria-label="Open account menu">{Array.from(profileName(accountUser.user_metadata,accountUser.email))[0]?.toUpperCase()}</button></header>}
     <Suspense fallback={<p role="status">Opening workspace...</p>}><main key={tab} className={`mobile-content ${tab === 'conversation' || tab === 'dot-chat' ? 'is-chat' : ''}`}>
     {tab === 'home' && <HomeScreen locale={locale} avatar={prefs.avatar} act={act} defaultQuality={prefs.quality} key={conversation.id} initialDraft={homeDrafts.current.get(conversation.id)} onDraft={saveDraft} retryImage={failedImage?.conversationId === conversation.id ? failedImage : undefined} geminiAvailable={!!cloudConfigured.gemini} name={profileName(accountUser.user_metadata,accountUser.email)} email={accountUser.email || ""} modelLabel={modelLabel} modelChoices={modelChoices} temporary={!!conversation.temporary} onMenu={() => setDrawerOpen(true)} onSelectModel={selectModel} onTemporary={() => startNewChat(!conversation.temporary)} onAccount={() => setAccountMenuOpen(true)} onTaskMode={() => setTab("skydive")} busy={busy || !!activity} initialAgent={activeHomeDot} onActiveDotChange={changeHomeDot} onTeamCommand={task => { setSkydiveTask(task); setTab('skydive') }} phase={voiceState === 'listening' ? 'listening' : voiceState === 'speaking' ? 'speaking' : busy ? activity.toLowerCase().includes('working') || activity.toLowerCase().includes('execut') ? 'executing' : 'thinking' : 'idle'} orbSignal={voiceLive?undefined:orbSignal} activity={activity} imageQuotaText={imageQuotaMessage} generatedImages={generatedImages} onRegenerateImage={regenerateImage} onGenerateImage={(prompt, provider, mode, options) => { void send(prompt, false, false, undefined, conversation, options?.edit?chatImages:[], [], provider, mode, options) }} onCancelImage={stop} messages={conversation.messages} historyCount={conversations.filter(item => item.dot === 'chat').length} onHistory={() => setDrawerOpen(true)} onAsk={askFromHome} onVoice={dot => { const base = conversation.dot === dot ? conversation : { ...conversation, dot }; setConversation(base); if (dot !== 'chat') setSelectedDot(dot); setVoiceLive(true) }} onAssistant={() => { setAssistantStartPage('hub'); setTab('assistant') }} onCamera={() => void capturePhoto()} onPhotos={() => void chooseNativePhotos()} onVideos={() => void chooseNativeVideos()} onFiles={() => fileInputRef.current?.click()} onDocuments={() => documentInputRef.current?.click()} imagePreviews={chatImages} filePreviews={chatFiles} videoPreviews={chatVideos.map(video => ({ ...video, src: video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`, poster: video.thumbnail }))} notice={error || activity} onRemoveImage={removeHomeImage} onRemoveFile={removeHomeFile} onRemoveVideo={removeHomeVideo} onPresentationChange={updatePresentationMessage} onPresentationRegenerate={regeneratePresentationSlide} />}
-      {tab === 'images' && <Suspense fallback={<p role="status">Opening library…</p>}><ImageLibrary key={accountUser.id} userId={accountUser.id} create={()=>startNewChat()} regenerate={regenerateImage} open={id=>{
+      {tab === 'images' && <Suspense fallback={<p role="status">Opening library…</p>}><ImageLibrary usage={imageQuotaMessage} key={accountUser.id} userId={accountUser.id} create={()=>startNewChat()} regenerate={regenerateImage} open={id=>{
         const item=conversations.find(chat=>chat.id===id)
         if(item)selectDrawerConversation(item)
         else setError('This image’s original conversation is unavailable in loaded history.')
@@ -1852,7 +1879,7 @@ export function IOSApp() {
             const messageFiles = message.role === 'user' ? chatFiles.filter(file => message.text.includes(file.name)) : []
             const messageVideos = chatVideos.filter(video => message.text.includes(video.name))
             const generated = (message.generatedImageIds || []).flatMap(id => { const image = generatedImages.find(item => item.id === id); return image ? [image] : [] })
-            return <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</small>{message.text ? <Answer text={message.text} streaming={busy&&conversation.messages.at(-1)===message}/> : busy && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity || 'Thinking'}</span></div>}{message.presentation&&<Suspense fallback={<p role="status">Opening presentation editor…</p>}><PresentationCard value={message.presentation} onChange={spec=>updatePresentationMessage(message.id,spec)} onRegenerateSlide={index=>regeneratePresentationSlide(message.id,index)}/></Suspense>}{generated.map(image => <GeneratedImageCard key={image.id} image={image} onRegenerate={regenerateImage}/>) }{messageImages.length > 0 && <div className="mobile-message-attachments">{messageImages.map((image, index) => <img key={`${image.name}-${index}`} src={image.preview} alt={image.name}/>)}</div>}{messageFiles.map((file, index) => <div className="mobile-message-file" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{file.mimeType} · {(file.bytes / 1024).toFixed(0)} KB</small></span></div>)}{messageVideos.map(video => <video key={video.id} className="chat-video-preview" src={video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`} poster={video.thumbnail} controls playsInline preload="metadata" aria-label={`Video ${video.name}`}/>)}{message.text&&!busy&&<ChatTools message={message} act={act} temporary={!!conversation.temporary} latest={conversation.messages.at(-1)===message&&!message.generatedImageIds?.length}/>}
+            return <article className={`mobile-message ${message.role}`} key={message.id}><small>{message.role === 'user' ? 'YOU' : tab === 'dot-chat' ? activeDot.name : 'JARVIS'}</small>{message.text ? <Answer text={message.text} streaming={busy&&conversation.messages.at(-1)===message}/> : busy && isImageStage(activity) ? <ImageMeter activity={activity}/> : busy && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity || 'Thinking'}</span></div>}{message.presentation&&<Suspense fallback={<p role="status">Opening presentation editor…</p>}><PresentationCard value={message.presentation} onChange={spec=>updatePresentationMessage(message.id,spec)} onRegenerateSlide={index=>regeneratePresentationSlide(message.id,index)}/></Suspense>}{generated.map(image => <GeneratedImageCard key={image.id} image={image} onRegenerate={regenerateImage}/>) }{messageImages.length > 0 && <div className="mobile-message-attachments">{messageImages.map((image, index) => <img key={`${image.name}-${index}`} src={image.preview} alt={image.name}/>)}</div>}{messageFiles.map((file, index) => <div className="mobile-message-file" key={`${file.name}-${index}`}><FileText size={15}/><span>{file.name}<small>{file.mimeType} · {(file.bytes / 1024).toFixed(0)} KB</small></span></div>)}{messageVideos.map(video => <video key={video.id} className="chat-video-preview" src={video.path ? Capacitor.convertFileSrc(video.path) : `data:${video.mimeType};base64,${video.dataBase64 || ''}`} poster={video.thumbnail} controls playsInline preload="metadata" aria-label={`Video ${video.name}`}/>)}{message.text&&!busy&&<ChatTools message={message} act={act} temporary={!!conversation.temporary} latest={conversation.messages.at(-1)===message&&!message.generatedImageIds?.length}/>}
             {message.role==='assistant'&&message.text&&Capacitor.isNativePlatform()&&<div className="message-actions"><button onClick={()=>void speak(cleanTextForSpeech(message.text))} aria-label="Play response"><Play size={16}/></button></div>}</article>
           })}{resumeDraft?.conversationId === conversation.id && resumeDraft.stage === 'ready' && <ResumeExportCard key={`${resumeDraft.language}-${resumeDraft.content}`} draft={resumeDraft} onLanguageChange={resumeLanguageChanged}/ >}{busy && conversation.messages.at(-1)?.role === 'user' && <div className="thinking-row"><VoiceOrb phase="thinking" size={64} /><span>{activity}</span></div>}<div ref={messagesEnd}/>
           {error && <div className="mobile-error"><ShieldCheck size={16}/><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={15}/></button>{[...conversation.messages].some(message => message.role === 'user') && !busy && <button onClick={regenerateLast}>Retry</button>}</div>}
@@ -1878,7 +1905,7 @@ export function IOSApp() {
 
       {tab === 'learning' && <LearningScreen owner={accountUser.id} autonomous={settings.autonomousLearning} onAutonomousChange={value => setSettings(old => ({ ...old, autonomousLearning: value }))} onBack={() => setTab('settings')} />}
 
-      {tab === 'settings' && !showAuth && <SettingsSheet title={labels[locale][3]} close={()=>setTab('home')}>
+      {tab === 'settings' && !showAuth && <SettingsSheet prefs={prefs} change={changePrefs} title={labels[locale][3]} close={()=>setTab('home')}>
         {error&&<p role="alert">{error}</p>}
         <PreferencesPanel
           prefs={prefs}
@@ -1966,6 +1993,6 @@ export function IOSApp() {
         />
       </SettingsSheet>}
     </main></Suspense>
-    {voiceLive && <Suspense fallback={<p role="status">Starting voice...</p>}><VoiceConversation fromOrb={tab==='home'} signal={orbSignal} onRate={speechRate=>setSettings(old=>({...old,speechRate}))} language={settings.language} voiceIdentifier={settings.voiceIdentifier} speechRate={settings.speechRate} provider={settings.provider} busy={busy} ask={(text, retry, onText) => send(text, retry, true, onText)} cancel={stop} activity={activity} speakable={cleanTextForSpeech} close={() => setVoiceLive(false)} /></Suspense>}
-  </div>
+    {voiceLive && <Suspense fallback={<p role="status">Starting voice...</p>}><VoiceConversation quiet={prefs.quietVoice} fromOrb={tab==='home'} signal={orbSignal} onRate={speechRate=>setSettings(old=>({...old,speechRate}))} language={settings.language} voiceIdentifier={settings.voiceIdentifier} speechRate={settings.speechRate} provider={settings.provider} busy={busy} ask={(text, retry, onText) => send(text, retry, true, onText)} cancel={stop} activity={activity} speakable={cleanTextForSpeech} close={() => setVoiceLive(false)} /></Suspense>}
+  </div></OrbContext.Provider>
 }

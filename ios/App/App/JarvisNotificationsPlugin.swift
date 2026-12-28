@@ -6,10 +6,37 @@ import Speech
 import UIKit
 
 @objc(JarvisNotificationsPlugin)
-public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
+public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtocol {
+    @objc override public func load() {
+        bridge?.notificationRouter.localNotificationHandler = self
+    }
+    public func willPresent(notification: UNNotification) -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+    public func didReceive(response: UNNotificationResponse) {}
+
+    @objc func appIcon(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let app = UIApplication.shared
+            func report() {
+                call.resolve(["available": app.supportsAlternateIcons, "light": app.alternateIconName == "LightIcon"])
+            }
+            guard let light = call.getBool("light"), app.supportsAlternateIcons else { report(); return }
+            let name: String? = light ? "LightIcon" : nil
+            if app.alternateIconName == name { report(); return }
+            app.setAlternateIconName(name) { error in
+                DispatchQueue.main.async {
+                    if let error { call.reject(error.localizedDescription); return }
+                    report()
+                }
+            }
+        }
+    }
+
     public let identifier = "JarvisNotificationsPlugin"
     public let jsName = "JarvisNotifications"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "appIcon", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "permissionStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "responseCache", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
@@ -140,7 +167,9 @@ public class JarvisNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
             // Reuse the identifier so iOS replaces the existing reminder on success.
             UNUserNotificationCenter.current().add(request) { error in
                 if let error { call.reject("Reminder could not be scheduled: \(error.localizedDescription)"); return }
-                call.resolve(["scheduled": true])
+                UNUserNotificationCenter.current().getPendingNotificationRequests { requests in
+                    call.resolve(["scheduled": requests.contains { $0.identifier == id }])
+                }
             }
         }
     }

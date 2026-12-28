@@ -41,7 +41,52 @@ export function relevantMemories(memories: MemoryItem[], query: string, limit = 
   }).filter(row => row.score > 0).sort((a, b) => b.score - a.score || b.item.updatedAt - a.item.updatedAt).slice(0, limit).map(row => row.item)
 }
 
-export function parseReminder(text: string, now = new Date()): { title: string; dueAt: string } | undefined {
+const taskPattern=/^(?:please )?(?:(?:add|create) (?:a )?(?:task|to-?do)|to-?do(?=:))\b(?: to|:)?\s+(.+)$/i
+const reminderPattern=/^(?:(?:can|could|would) you )?(?:please )?(?:remind me|(?:add|create|set|schedule) (?:me )?(?:a )?reminder|schedule (?:a )?(?:task|to-?do))\b[: ,]*/i
+const day='(?:today|tomorrow|on \\d{4}-\\d{2}-\\d{2})'
+const clock='(?:at \\d{1,2}(?::\\d{2})? *(?:am|pm)?|\\d{1,2}:\\d{2} *(?:am|pm)?|\\d{1,2} *(?:am|pm))'
+const delay='(?:in|after) (\\d{1,4}|an?) *(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?)'
+const time='(?:'+day+' '+clock+'|'+clock+'(?: '+day+')?|'+delay+')'
+const firstTime=new RegExp('^('+time+')(?:,? |$)','i')
+const lastTime=new RegExp('(?:^|,? )('+time+')$','i')
+const datePart=new RegExp('\\b'+day+'\\b','i')
+const recurring=/\b(?:every|daily|weekly|monthly|recurring|weekdays)\b/i
+const unresolved=/\b(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|on \d+|at \d+|in \d+)\b/i
+export function reminderCommand(text:string){
+  return reminderPattern.test(text)||taskPattern.test(text)&&(lastTime.test(text)||unresolved.test(text)||recurring.test(text))
+}
+export function parseReminder(text:string, now=new Date(), previous=''){
+  let source=text.trim().replace(/[.!?]+$/,'').replace(/\s+/g,' ')
+  const follow=previous&&new RegExp('^'+time+'$','i').test(source)?source:''
+  if(follow)source=previous.trim().replace(/[.!?]+$/,'')
+  if(!reminderCommand(source)||recurring.test(source))return
+  const body=(source.match(taskPattern)?.[1]||source.replace(reminderPattern,'')).replace(/^(to|for|about) /i,'')
+  const first=body.match(firstTime), last=body.match(lastTime)
+  let when=first?.[1]||last?.[1]||''
+  let title=first?body.slice(first[0].length):last?body.slice(0,last.index):body
+  if(follow){
+    const d=source.match(datePart)?.[0]
+    title=title.replace(datePart,'').trim()
+    when=d&&!datePart.test(follow)&&!/^(in|after) /i.test(follow)?d+' '+follow:follow
+  }
+  title=title.trim().replace(/^(to|about|for)( |$)/i,'').trim()
+  if(!title||!when||unresolved.test(title)||lastTime.test(title))return
+  const relative=when.match(new RegExp('^'+delay+'$','i'))
+  if(relative){
+    const amount=/^a/i.test(relative[1])?1:Number(relative[1])
+    if(!amount||amount>1000)return
+    const unit=relative[2][0].toLowerCase()
+    const date=new Date(now)
+    if(unit==='d')date.setDate(date.getDate()+amount)
+    else date.setTime(now.getTime()+amount*(unit==='h'?3600:unit==='m'?60:1)*1000)
+    return {title,dueAt:date.toISOString()}
+  }
+  const d=when.match(datePart)?.[0]||'today'
+  const stamp=when.replace(datePart,'').trim().replace(/^at /i,'')
+  return parseClock('remind me to '+title+' '+d+' at '+stamp,now)
+}
+
+function parseClock(text:string,now:Date): { title: string; dueAt: string } | undefined {
   const source = text.trim().replace(/[.!?]+$/u, '')
   const trailingTime = source.match(/^remind me to (.+?)\s+(?:(today|tomorrow|on \d{4}-\d{2}-\d{2})\s+)?at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i)
   if (trailingTime) {
@@ -58,32 +103,6 @@ export function parseReminder(text: string, now = new Date()): { title: string; 
     if (date.getTime() <= now.getTime()) return undefined
     return { title: trailingTime[1].trim(), dueAt: date.toISOString() }
   }
-  const relative = source.match(/^remind me in (\d{1,4})\s+(minutes?|mins?|hours?|hrs?|days?) to (.+)$/i)
-  if (relative) {
-    const amount = Number(relative[1])
-    const unit = relative[2].toLowerCase()
-    if (!amount || amount > 1000) return undefined
-    const factor = unit.startsWith('d') ? 86400000 : unit.startsWith('h') ? 3600000 : 60000
-    return { title: relative[3].trim(), dueAt: new Date(now.getTime() + amount * factor).toISOString() }
-  }
-  const match = source.match(/^remind me (?:(today|tomorrow|on \d{4}-\d{2}-\d{2})(?: at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?|\s+at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?|at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+(today|tomorrow|on \d{4}-\d{2}-\d{2})) to (.+)$/i)
-  if (!match) return undefined
-  const day = (match[1] || match[11]).toLowerCase()
-  const date = new Date(now)
-  if (day === 'tomorrow') date.setDate(date.getDate() + 1)
-  else if (day.startsWith('on ')) { const parsed = new Date(`${day.slice(3)}T00:00:00`); if (Number.isNaN(parsed.getTime()) || parsed.getDate()!==Number(day.slice(-2))) return undefined; date.setFullYear(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()) }
-  const hourText = match[2] || match[5] || match[8]
-  if (!hourText) return undefined
-  const minuteText = match[3] || match[6] || match[9]
-  const meridiem = match[4] || match[7] || match[10]
-  let hour = Number(hourText || 9), minute = Number(minuteText || 0)
-  if(meridiem&&(hour<1||hour>12))return undefined
-  if (meridiem?.toLowerCase() === 'pm' && hour < 12) hour += 12
-  if (meridiem?.toLowerCase() === 'am' && hour === 12) hour = 0
-  if (hour > 23 || minute > 59) return undefined
-  date.setHours(hour, minute, 0, 0)
-  if(date.getTime()<=now.getTime())return undefined
-  return { title: match[12].trim(), dueAt: date.toISOString() }
 }
 
 export function searchKnowledge(documents: KnowledgeDocument[], query: string, limit = 6) {
@@ -115,6 +134,6 @@ export function parseTaskRequest(input:string){
   const text=input.trim()
   if(/^(?:(?:show|list|view) )?(?:my )?(?:open )?(?:tasks|reminders)[.!?]*$/i.test(text))
     return {kind:'list' as const,reminders:/reminders/i.test(text)}
-  const title=text.match(/^(?:add|create) (?:a )?task(?: to|:)?\s+(.+)$/i)?.[1]?.trim()
+  const title=text.match(taskPattern)?.[1]?.trim()
   if(title)return {kind:'create' as const,title}
 }

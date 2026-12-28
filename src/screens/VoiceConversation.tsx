@@ -4,7 +4,7 @@ import { createVad, endpointDelay, ENDPOINTS, isBargeIn, nextPhase, retryDelay, 
 import { VoiceOrb, type OrbSignal } from './VoiceOrb'
 
 const Voice = registerPlugin<any>('JarvisVoice')
-type Props = { onRate:(value:number)=>void; language: string; voiceIdentifier: string; speechRate: number; provider: string; busy: boolean; ask: (text: string, retry: boolean, onText: (text: string) => void) => Promise<string | undefined>; cancel: () => void; activity: string; speakable: (text: string) => string; close: () => void; signal?: MutableRefObject<OrbSignal>; fromOrb?:boolean }
+type Props = { quiet?:boolean; onRate:(value:number)=>void; language: string; voiceIdentifier: string; speechRate: number; provider: string; busy: boolean; ask: (text: string, retry: boolean, onText: (text: string) => void) => Promise<string | undefined>; cancel: () => void; activity: string; speakable: (text: string) => string; close: () => void; signal?: MutableRefObject<OrbSignal>; fromOrb?:boolean }
 export function VoiceConversation(props: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [heard, setHeard] = useState(''), [reply, setReply] = useState(''), [problem, setProblem] = useState('')
@@ -129,7 +129,7 @@ export function VoiceConversation(props: Props) {
 
   return <div className="voice-screen" role="dialog" aria-label="Voice conversation">
     <p className="voice-phase" aria-live="polite">{phase === 'thinking' && props.activity ? props.activity : phase}</p>
-    <button className={props.fromOrb?"voice-orb pulse-in":"voice-orb"} aria-label="Interrupt and speak" onClick={() => { if (phase === 'speaking' || phase === 'thinking') void interrupt().then(listen) }}><VoiceOrb phase={phase} signal={signal} size={Math.min(300, Math.round(window.innerWidth * 0.78), Math.round(window.innerHeight * 0.36))} /></button>
+    <button className={props.fromOrb?"voice-orb pulse-in":"voice-orb"} aria-label="Interrupt and speak" onClick={() => { if (phase === 'speaking' || phase === 'thinking') void interrupt().then(listen) }}><VoiceOrb frozen={props.quiet} phase={phase} signal={signal} size={Math.min(300, Math.round(window.innerWidth * 0.78), Math.round(window.innerHeight * 0.36))} /></button>
     <div className="voice-captions">{heard && <p><b>You</b> {heard}</p>}{reply && <p><b>JARVIS</b> {reply}</p>}{problem && <p role="alert">{problem}</p>}</div>
     <small>Speech is recognised on this iPhone. {props.provider === 'foundation' ? 'Replies are generated on this iPhone.' : 'The text is sent to your selected AI provider.'}</small>
     <label>Pause before replying <select value={pace} onChange={event => { setPace(event.target.value as Pace); try{localStorage.setItem('jarvis.voice.pace', event.target.value)}catch{setProblem('Pause length could not be saved.')}  }}><option value="fast">Short</option><option value="normal">Medium</option><option value="patient">Long</option></select></label>

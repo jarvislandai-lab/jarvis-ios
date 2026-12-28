@@ -46,6 +46,8 @@ export function NavigationDrawer({ initialSearch=false,locale,accountId,conversa
   const [searchOpen, setSearchOpen] = useState(initialSearch)
   const [query, setQuery] = useState('')
   const [menuFor, setMenuFor] = useState<string | null>(null)
+  const actions = useRef<HTMLDivElement>(null)
+  useEffect(()=>{if(menuFor)actions.current?.scrollIntoView({block:'nearest'})},[menuFor])
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const sorted = useMemo(() => currentChats(conversations,folders,query,archived,book),[conversations,folders,query,archived,book])
@@ -68,6 +70,7 @@ export function NavigationDrawer({ initialSearch=false,locale,accountId,conversa
           <button onClick={onClose} aria-label="Close navigation"><X size={20}/></button>
         </div>
       </header>
+      <div className="drawer-scroll">
       {searchOpen && <div className="drawer-search"><Search size={17}/>
         <input autoFocus value={query} onChange={event=>setQuery(event.target.value)} placeholder={labels[locale][5]} aria-label="Search chats"/>
         <button onClick={()=>setQuery('')} aria-label="Clear search"><X size={16}/></button></div>}
@@ -106,7 +109,7 @@ export function NavigationDrawer({ initialSearch=false,locale,accountId,conversa
               <small>{typeof folders[item.id]?.book==='string'&&folders[item.id].book?folders[item.id].book+' · ':''}{new Date(item.updatedAt).toLocaleDateString(locale,{month:'short',day:'numeric'})}</small>
             </button>
             <button className="drawer-chat-more" aria-label={`Actions for ${item.title}`} aria-expanded={menuFor===item.id} onClick={()=>{setEditing(false);setMenuFor(value=>value===item.id?null:item.id)}}><MoreHorizontal size={18}/></button>
-            {menuFor===item.id&&<div className="drawer-chat-menu">
+            {menuFor===item.id&&<div ref={actions} className="drawer-chat-menu">
               {editing ? <form onSubmit={event=>{event.preventDefault();save(item.id,{book:draft.trim()})}}>
                 <label>Notebook name<input autoFocus value={draft} maxLength={60} onChange={e=>setDraft(e.target.value)} placeholder="New or existing notebook"/></label>
                 {books.length>0&&<label>Choose existing<select value={books.includes(draft)?draft:''} onChange={e=>setDraft(e.target.value)}>
@@ -126,6 +129,7 @@ export function NavigationDrawer({ initialSearch=false,locale,accountId,conversa
         </div>
       </section>
       {syncNotice&&<p className="drawer-sync-note" role="status">{syncNotice}</p>}
+      </div>
       <footer className="jarvis-drawer-foot">
         <button onClick={()=>choose(onSettings)}><Settings size={17}/>{labels[locale][3]}</button>
         <button data-variant="primary" className="drawer-new-chat" onClick={()=>choose(onNewChat)}><Plus size={17}/>{labels[locale][4]}</button>
