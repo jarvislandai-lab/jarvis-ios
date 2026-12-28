@@ -20,6 +20,7 @@ const fixture = `
     import '/src/design.css'
     import '/src/motion.css'
     import '/src/custom-design.css'
+    import '/src/interface.css'
     trackViewport(true)
     const root = createRoot(document.querySelector('#root'))
     const h = React.createElement
@@ -64,8 +65,12 @@ try {
   console.log('Long chat fixture: 1000 messages, 40 mounted initially and 80 after expanding.')
   await page.evaluate(()=>renderChat(30,'light'))
   await page.locator('.home-inline-message').first().waitFor()
+  const emptyHeight = (await field.boundingBox()).height
+  await field.fill('A')
+  assert.equal((await field.boundingBox()).height,emptyHeight)
   await field.fill('Hello\nԲարև\nПривет')
   assert.equal(await field.inputValue(),'Hello\nԲարև\nПривет')
+  assert.ok((await field.boundingBox()).height > emptyHeight)
   await field.fill('draft')
   for (const [width,height] of [[320,568],[375,312],[390,470],[844,178],[430,932]]) {
     await page.setViewportSize({width,height})
@@ -77,6 +82,12 @@ try {
     const box = await field.boundingBox()
     console.log(width,height,head.y,box.y,send.y+send.height)
     assert.ok(head.y>=inset && box.y>=head.y+head.height && send.y+send.height<=height && send.x+send.width<=width)
+    const controls=await page.locator('.home-agent-select,.home-tools-trigger,.home-image-generate-toggle,.home-attach-wrap>button,.home-send').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()))
+    assert.equal(controls.length,5)
+    for(const [i,control] of controls.entries()){
+      assert.ok(control.width>=44 && control.height>=44 && control.x>=0 && control.right<=width && Math.abs(control.y-controls[0].y)<2,JSON.stringify(controls))
+      if(i)assert.ok(control.x>=controls[i-1].right-1)
+    }
     assert.equal(await field.inputValue(),'draft')
     assert.ok(await field.evaluate(el=>document.activeElement===el))
     await page.locator('.home-agent-select').click()
@@ -108,6 +119,7 @@ try {
   assert.equal(await page.locator('progress').getAttribute('value'),null)
   await page.evaluate(()=>drawer())
   await page.getByRole('button',{name:'Actions for Recent chat 1',exact:true}).click()
+  await shot('drawer')
   const foot=page.locator('.jarvis-drawer-foot')
   const box=await foot.boundingBox()
   for(const text of ['Delete','Recent chat 11']){
@@ -122,7 +134,13 @@ try {
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   await click('Orb & Design')
   await click('Galaxy')
+  const spectrum = page.getByRole('slider',{name:'Orb color spectrum'})
+  await spectrum.waitFor({state:'visible'})
   await shot('studio')
+  await spectrum.press('End')
+  assert.equal(await spectrum.inputValue(),'8')
+  await spectrum.press('Home')
+  assert.equal(await spectrum.inputValue(),'0')
   await page.locator('.theme-samples').getByText('Copper').click()
   await click('Flow')
   await click('Snow')

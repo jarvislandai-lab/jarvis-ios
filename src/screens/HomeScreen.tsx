@@ -1,6 +1,6 @@
 import {ImageMeter,isImageStage} from './ImageMeter'
-import { lazy, Suspense, useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { Menu, Check, Circle, Square, ArrowUp, AudioLines, Bot, ChevronDown, Eye, FileText, ImagePlus, Paperclip, Search, Sparkles, UserRound, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react'
+import { SlidersHorizontal, Menu, Check, Circle, Square, ArrowUp, AudioLines, Bot, ChevronDown, Eye, FileText, ImagePlus, Paperclip, Search, Sparkles, UserRound, X } from 'lucide-react'
 import { DOTS, type ChatMessage, type DotId } from '../services/types'
 import { filterChatCommands, parseChatCommand } from '../services/chat-commands'
 import { VoiceOrb } from './VoiceOrb'
@@ -86,6 +86,18 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
   const [text, updateText] = useState(initialDraft || '')
   const setText = (value: string) => { updateText(value); onDraft?.(value) }
   const composer = useRef<HTMLFormElement>(null)
+  // Older WKWebView versions lack CSS field-sizing. Keep the same CSS height limits.
+  useLayoutEffect(() => {
+    const field = composer.current?.querySelector('textarea')
+    if (!field || CSS.supports('field-sizing', 'content')) return
+    const fit = () => {
+      field.style.height = '0px'
+      field.style.height = field.scrollHeight + 'px'
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [text])
   useEffect(() => {
     const form = composer.current
     if (!form) return
@@ -197,13 +209,13 @@ export function HomeScreen({ locale='en',avatar,defaultQuality='balanced',act,re
       <form ref={composer} className="home-ask command-composer" onSubmit={event => { event.preventDefault(); submitText() }}>
         <div className="home-composer-top">
           <button type="button" className={`home-agent-select ${dot !== 'chat' ? 'dot-selected' : ''}`} aria-expanded={dotSelectorOpen} aria-label={dot === 'chat' ? copy.chooseDot : `${selected?.name}. ${copy.chooseDot}`} onClick={() => { dismiss(); setDotSelectorOpen(!dotSelectorOpen) }}><Sparkles size={16}/>{dot === 'chat' && <span>{copy.automatic}</span>}{dot !== 'chat' && <span>{selected?.name.replace(/ Dot$/, '')}</span>}<ChevronDown size={14}/></button>
-          <button type="button" aria-label={copy.tools} className="home-tools-trigger" aria-expanded={toolsOpen} onClick={() => { setAttachmentsOpen(false); setDotSelectorOpen(false); setModelSelectorOpen(false); setToolsOpen(value => !value) }}><Sparkles size={15}/><span>{copy.tools}</span></button>
+          <button type="button" aria-label={copy.tools} className="home-tools-trigger" aria-expanded={toolsOpen} onClick={() => { setAttachmentsOpen(false); setDotSelectorOpen(false); setModelSelectorOpen(false); setToolsOpen(value => !value) }}><SlidersHorizontal size={18}/><span>{copy.tools}</span></button>
           {dot !== 'chat' && <button type="button" className="home-active-dot-clear" onClick={() => selectDot('chat')}>{copy.automatic}</button>}
         </div>
         {toolsOpen && <div className="home-tools-menu" role="menu" aria-label={copy.tools}><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); setDotSelectorOpen(true) }}><Bot size={16}/><span><strong>{copy.chooseDot}</strong><small>{copy.routeSpecialist}</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); onTaskMode?.() }}><Sparkles size={16}/><span><strong>{copy.team}</strong><small>{copy.delegate}</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); onAssistant?.() }}><UserRound size={16}/><span><strong>{copy.personal}</strong><small>{copy.personalTools}</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); onHistory?.() }}><Search size={16}/><span><strong>{copy.search}</strong><small>{copy.findChat}</small></span></button><button type="button" role="menuitem" onClick={() => { setToolsOpen(false); setImagePrompt(text.trim()); setImagePanelOpen(true) }}><ImagePlus size={16}/><span><strong>{copy.createImage}</strong><small>{copy.generateImage}</small></span></button></div>}
         {commandPickerOpen && <div className="chat-command-picker" role="listbox" aria-label={studioText.commands}><div className="chat-command-picker-head"><Search size={14}/><span>{studioText.commands.toLocaleUpperCase(locale)}</span><small>{studioText.filter}</small></div>{filteredCommands.map(command => <button type="button" role="option" key={command.name} onMouseDown={event => event.preventDefault()} onClick={() => { if (command.name === '/dot') { setDotSelectorOpen(true); setText('') } else if (command.name === '/image') { setImagePanelOpen(true); setText('') } else setText(`${command.name} `) }}><span className="chat-command-icon"><Bot size={16}/></span><span><strong>{command.name}</strong><small>{command.description}</small></span></button>)}{filteredCommands.length === 0 && <p>{studioText.noMatch}</p>}</div>}
         {dotSelectorOpen && <div className="chat-dot-selector" role="dialog" aria-label={studioText.chooseDot}><div className="chat-dot-selector-head"><span><strong>{studioText.chooseDot}</strong><small>{studioText.selectDot}</small></span><button type="button" onClick={() => setDotSelectorOpen(false)} aria-label={studioText.closeDots}><X size={17}/></button></div><button type="button" className={`chat-dot-option ${dot === 'chat' ? 'selected' : ''}`} aria-pressed={dot === 'chat'} onClick={() => selectDot('chat')}><span className="chat-dot-option-art"><Sparkles size={18}/></span><span><strong>{studioText.automatic}</strong><small>{studioText.automaticRouting}</small></span>{dot === 'chat' ? <Check size={18}/> : <Circle size={14}/>}</button>{DOTS.filter(item => item.id !== 'jarvis').map(item => <button type="button" className={`chat-dot-option ${dot === item.id ? 'selected' : ''}`} key={item.id} aria-pressed={dot === item.id} onClick={() => selectDot(item.id)} style={{ '--dot-color': item.color } as React.CSSProperties}><DotArtwork dot={item.id} label={item.name} fallback={item.icon} className="chat-dot-option-art"/><span><strong>{item.name.replace(/ Dot$/, '')}</strong><small>{item.id === 'computer' ? 'Use Computer Control status and supported phone actions' : item.role}</small></span>{dot === item.id ? <Check size={18}/> : <Circle size={14}/>}</button>)}</div>}
-        <textarea value={text} onFocus={dismiss} onChange={event => { dismiss(); setText(event.target.value) }} placeholder={ui[0]} aria-label={ui[0]} rows={2} enterKeyHint="enter" />
+        <textarea value={text} onFocus={dismiss} onChange={event => { dismiss(); setText(event.target.value) }} placeholder={ui[0]} aria-label={ui[0]} rows={1} enterKeyHint="enter" />
         <div className="home-composer-bottom">
           <button type="button" className="home-image-generate-toggle" aria-label={copy.image} aria-expanded={imagePanelOpen} onClick={() => { setImagePrompt(text.trim() || imagePrompt); setImagePanelOpen(true) }}><ImagePlus size={18}/></button>
           <div className="home-attach-wrap">

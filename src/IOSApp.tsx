@@ -60,6 +60,7 @@ import './design.css'
 import './resume.css'
 import './motion.css'
 import './custom-design.css'
+import './interface.css'
 
 const ResumeExportCard = lazy(() => import('./screens/ResumeExportCard').then(module => ({default:module.ResumeExportCard})))
 const VideoStudioScreen = lazy(() => import('./screens/VideoStudioScreen').then(module => ({default:module.VideoStudioScreen})))
